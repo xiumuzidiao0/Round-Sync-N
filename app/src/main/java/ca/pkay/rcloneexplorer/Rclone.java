@@ -19,6 +19,8 @@ import org.json.JSONObject;
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -31,27 +33,38 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
+import ca.pkay.rcloneexplorer.Database.json.BackupCrypto;
 import ca.pkay.rcloneexplorer.Database.json.Exporter;
+import ca.pkay.rcloneexplorer.Database.json.Importer;
 import ca.pkay.rcloneexplorer.Database.json.SharedPreferencesBackup;
 import ca.pkay.rcloneexplorer.Items.FileItem;
 import ca.pkay.rcloneexplorer.Items.FilterEntry;
 import ca.pkay.rcloneexplorer.Items.RemoteItem;
 import ca.pkay.rcloneexplorer.Items.SyncDirectionObject;
+import ca.pkay.rcloneexplorer.Items.Task;
+import ca.pkay.rcloneexplorer.RemoteConfig.SmbConfigUtils;
 import ca.pkay.rcloneexplorer.rclone.Provider;
+import ca.pkay.rcloneexplorer.util.BisyncStateHelper;
 import ca.pkay.rcloneexplorer.util.FLog;
+import ca.pkay.rcloneexplorer.util.PreparedBisyncFilters;
+import ca.pkay.rcloneexplorer.util.SyncCommandBuilder;
 import ca.pkay.rcloneexplorer.util.SyncLog;
 import es.dmoral.toasty.Toasty;
 import io.github.x0b.safdav.SafAccessProvider;
@@ -186,16 +199,30 @@ public class Rclone {
         environmentValues.add("RCLONE_LOCAL_NO_SET_MODTIME=true");
 
         // Allow the caller to overwrite any option for special cases
-        Iterator<String> envVarIter = environmentValues.iterator();
-        while(envVarIter.hasNext()){
-            String envVar = envVarIter.next();
-            String optionName = envVar.substring(0, envVar.indexOf('='));
-            for(String overwrite : overwriteOptions){
-                if(overwrite.startsWith(optionName)) {
-                    envVarIter.remove();
-                    environmentValues.add(overwrite);
+        if (overwriteOptions != null && overwriteOptions.length > 0) {
+            ArrayList<String> toAppend = new ArrayList<>();
+            for (String overwrite : overwriteOptions) {
+                if (overwrite == null) {
+                    continue;
+                }
+                int eqIdx = overwrite.indexOf('=');
+                if (eqIdx <= 0) {
+                    continue;
+                }
+                String prefix = overwrite.substring(0, eqIdx + 1);
+                boolean replaced = false;
+                for (int i = 0; i < environmentValues.size(); i++) {
+                    if (environmentValues.get(i).startsWith(prefix)) {
+                        environmentValues.set(i, overwrite);
+                        replaced = true;
+                        break;
+                    }
+                }
+                if (!replaced) {
+                    toAppend.add(overwrite);
                 }
             }
+            environmentValues.addAll(toAppend);
         }
         return environmentValues.toArray(new String[0]);
     }
@@ -230,6 +257,99 @@ public class Rclone {
         String logOutput = stringBuilder.toString();
         log2File.log(logOutput);
         SyncLog.error(context, "Rclone operation", logOutput);
+    }
+
+    @Nullable
+    public List<FileItem> getDirectoryContentRecursive(RemoteItem remote, String path, boolean startAtRoot, int maxDepth) {
+        String remoteAndPath = remote.getName() + ":";
+        if (startAtRoot) {
+            remoteAndPath += "/";
+        }
+        if (remote.isRemoteType(RemoteItem.LOCAL) && (!remote.isCrypt() && !remote.isAlias() && !remote.isCache())) {
+            remoteAndPath += getLocalRemotePathPrefix(remote, context) + "/";
+        }
+        if (path.compareTo("//" + remote.getName()) != 0) {
+            remoteAndPath += path;
+        }
+        if (remote.isRemoteType(RemoteItem.SAFW) && path.equals("//" + remote.getName()) && safDAVServer == null) {
+            try {
+                safDAVServer = SafAccessProvider.getServer(context);
+            } catch (IOException e) {
+                FLog.e(TAG, "Cannot connect to SAF DAV emulation server");
+                return null;
+            }
+        }
+
+        String depthStr = String.valueOf(Math.max(1, maxDepth));
+        String[] command;
+        if (remote.isRemoteType(RemoteItem.LOCAL) || remote.isPathAlias()) {
+            command = createCommandWithOptions("--ignore-errors", "lsjson", "-R", "--max-depth", depthStr, remoteAndPath);
+        } else {
+            command = createCommandWithOptions("lsjson", "-R", "--max-depth", depthStr, remoteAndPath);
+        }
+        String[] env = getRcloneEnv();
+        JSONArray results;
+        Process process = null;
+        try {
+            process = getRuntimeProcess(command, env);
+            BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
+            String line;
+            StringBuilder output = new StringBuilder();
+            while ((line = reader.readLine()) != null) {
+                output.append(line);
+            }
+            process.waitFor();
+            if (process.exitValue() != 0 && (process.exitValue() != 6 || !remote.isRemoteType(RemoteItem.LOCAL, RemoteItem.ALIAS))) {
+                logErrorOutput(process);
+                return null;
+            }
+            results = new JSONArray(output.toString());
+        } catch (InterruptedException | IOException | JSONException e) {
+            logErrorOutput(process);
+            FLog.e(TAG, "getDirectoryContentRecursive: failed", e);
+            return null;
+        }
+
+        String prefix;
+        if (path.equals("//" + remote.getName()) || path.isEmpty()) {
+            prefix = startAtRoot ? "/" : "";
+        } else if (path.endsWith("/")) {
+            prefix = path;
+        } else {
+            prefix = path + "/";
+        }
+
+        List<FileItem> fileItemList = new ArrayList<>();
+        for (int i = 0; i < results.length(); i++) {
+            try {
+                JSONObject jsonObject = results.getJSONObject(i);
+                String rel = jsonObject.getString("Path");
+                String filePath = prefix + rel;
+                String fileName = jsonObject.getString("Name");
+                long fileSize = jsonObject.getLong("Size");
+                String fileModTime = jsonObject.getString("ModTime");
+                boolean fileIsDir = jsonObject.getBoolean("IsDir");
+                String mimeType = jsonObject.getString("MimeType");
+
+                if (remote.isCrypt()) {
+                    int dot = fileName.lastIndexOf('.');
+                    if (dot >= 0 && dot < fileName.length() - 1) {
+                        String extension = fileName.substring(dot + 1);
+                        String type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+                        if (type != null) {
+                            mimeType = type;
+                        }
+                    }
+                }
+
+                fileItemList.add(new FileItem(remote, filePath, fileName, fileSize, fileModTime, mimeType, fileIsDir, startAtRoot));
+            } catch (JSONException e) {
+                logErrorOutput(process);
+                FLog.e(TAG, "getDirectoryContentRecursive: JSON error", e);
+                return null;
+            }
+        }
+        return fileItemList;
     }
 
     @Nullable
@@ -491,31 +611,60 @@ public class Rclone {
 
     @Nullable
     public Process configCreate(List<String> options) {
+        return configCreate(options, true);
+    }
+
+    @Nullable
+    public Process configCreate(List<String> options, boolean obscure) {
         // https://rclone.org/commands/rclone_config_create/
         // See the NB-comment why we need to pass --obscure.
         // Otherwise long passwords fail.
-        options.add("--obscure");
-        return config("create" , options);
+        ArrayList<String> args = new ArrayList<>(options);
+        if (!args.contains("--obscure") && !args.contains("--no-obscure")) {
+            args.add(obscure ? "--obscure" : "--no-obscure");
+        }
+        return config("create", args);
+    }
+
+    @Nullable
+    public Process configCreateNonInteractive(List<String> options, boolean obscure) {
+        ArrayList<String> args = new ArrayList<>(options);
+        if (!args.contains("--non-interactive")) {
+            args.add("--non-interactive");
+        }
+        return configCreate(args, obscure);
     }
 
     @Nullable
     public Process configUpdate(List<String> options) {
-        return configCreate(options);
+        return configUpdate(options, true);
     }
-    
+
+    @Nullable
+    public Process configUpdate(List<String> options, boolean obscure) {
+        ArrayList<String> args = new ArrayList<>(options);
+        if (!args.contains("--non-interactive")) {
+            args.add("--non-interactive");
+        }
+        if (!args.contains("--obscure") && !args.contains("--no-obscure")) {
+            args.add(obscure ? "--obscure" : "--no-obscure");
+        }
+        return config("update", args);
+    }
+
     public Process config(String task, List<String> options) {
         String[] command = createCommand("config", task);
         String[] opt = options.toArray(new String[0]);
-        String[] commandWithOptions = new String[command.length + options.size()];
+        String[] commandWithOptions = new String[command.length + opt.length];
 
         System.arraycopy(command, 0, commandWithOptions, 0, command.length);
 
         System.arraycopy(opt, 0, commandWithOptions, command.length, opt.length);
 
         try {
-            return getRuntimeProcess(commandWithOptions);
+            return getRuntimeProcess(commandWithOptions, getRcloneEnv());
         } catch (IOException e) {
-            FLog.e(TAG, "configCreate: error starting rclone", e);
+            FLog.e(TAG, "config: error starting rclone", e);
             return null;
         }
     }
@@ -549,16 +698,19 @@ public class Rclone {
         }
 
         JSONObject selectedConfig = configs.optJSONObject(name);
+        if (selectedConfig == null) {
+            return null;
+        }
         Iterator<String> keys = selectedConfig.keys();
 
         while(keys.hasNext()) {
             String key = keys.next();
-            options.put(key,  selectedConfig.optString(key));
+            options.put(key, selectedConfig.optString(key));
         }
 
-        options.put(RCLONE_CONFIG_NAME_KEY,  name);
+        options.put(RCLONE_CONFIG_NAME_KEY, name);
         return options;
-        
+
     }
 
     public Process configInteractive() throws IOException {
@@ -669,61 +821,64 @@ public class Rclone {
         return serve(protocol, port, allowRemoteAccess, user, password, remote, servePath, null);
     }
 
-    /**
-     * This is only kept for legacy purposes. It was used before md5-checksum was introduced.
-     * @param remoteItem
-     * @param localPath
-     * @param remotePath
-     * @param syncDirection
-     * @return
-     */
-    @Deprecated
-    public Process sync(RemoteItem remoteItem, String localPath, String remotePath, int syncDirection) {
-        return sync(remoteItem, localPath, remotePath, syncDirection, false, new ArrayList<>(0), false);
+    public Process sync(RemoteItem remoteItem, String localPath, String remotePath, int syncDirection, boolean useMD5Sum, ArrayList<FilterEntry> filters, boolean deleteExcluded) {
+        Task fallbackTask = new Task(-1L);
+        fallbackTask.setRemoteId(remoteItem.getName());
+        fallbackTask.setRemoteType(remoteItem.getType());
+        fallbackTask.setLocalPath(localPath);
+        fallbackTask.setRemotePath(remotePath);
+        fallbackTask.setDirection(syncDirection);
+        fallbackTask.setMd5sum(useMD5Sum);
+        fallbackTask.setDeleteExcluded(deleteExcluded);
+        return sync(remoteItem, fallbackTask, filters, false, false);
     }
 
-    public Process sync(RemoteItem remoteItem, String localPath, String remotePath, int syncDirection, boolean useMD5Sum, ArrayList<FilterEntry> filters, boolean deleteExcluded) {
-        String[] command;
+    @Nullable
+    public Process sync(RemoteItem remoteItem, Task task, ArrayList<FilterEntry> filters, boolean forceDryRun, boolean forceResync) {
         String remoteName = remoteItem.getName();
-        String localRemotePath = (remoteItem.isRemoteType(RemoteItem.LOCAL)) ? getLocalRemotePathPrefix(remoteItem, context)  + "/" : "";
+        String remotePath = task.getRemotePath();
+        String localRemotePath = (remoteItem.isRemoteType(RemoteItem.LOCAL)) ? getLocalRemotePathPrefix(remoteItem, context) + "/" : "";
         String remoteSection = (remotePath.compareTo("//" + remoteName) == 0) ? remoteName + ":" + localRemotePath : remoteName + ":" + localRemotePath + remotePath;
 
-        ArrayList<String> defaultParameter = new ArrayList<>(Arrays.asList("--transfers", "1", "--stats=1s", "--stats-log-level", "NOTICE", "--use-json-log"));
-        ArrayList<String> directionParameter = new ArrayList<>();
-
-        if(useMD5Sum){
-            defaultParameter.add("--checksum");
+        boolean effectiveDryRun = forceDryRun || task.getDryRun();
+        String bisyncWorkDir = null;
+        boolean bisyncNeedsResync = false;
+        String bisyncFiltersFile = null;
+        if (SyncDirectionObject.isBidirectional(task.getDirection())) {
+            File workDir = BisyncStateHelper.getWorkDir(context, task.getId());
+            bisyncWorkDir = workDir.getAbsolutePath();
+            PreparedBisyncFilters prepared = BisyncStateHelper.prepareFiltersFile(workDir, filters, effectiveDryRun);
+            bisyncFiltersFile = prepared.getFiltersFilePath();
+            bisyncNeedsResync = forceResync
+                    || task.getDirection() == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL
+                    || !BisyncStateHelper.hasPriorListings(workDir)
+                    || prepared.getChanged();
         }
-        if(deleteExcluded){
-            defaultParameter.add("--delete-excluded");
-        }
 
-        for (FilterEntry filter : filters) {
-            defaultParameter.add("--filter");
-            defaultParameter.add((filter.filterType == FilterEntry.FILTER_INCLUDE ? "+ " : "- ") + filter.filter);
-        }
-
-        if (syncDirection == SyncDirectionObject.SYNC_LOCAL_TO_REMOTE) {
-            Collections.addAll(directionParameter, "sync", localPath, remoteSection);
-            directionParameter.addAll(defaultParameter);
-            command = createCommandWithOptions(directionParameter);
-        } else if (syncDirection == SyncDirectionObject.SYNC_REMOTE_TO_LOCAL) {
-            Collections.addAll(directionParameter, "sync", remoteSection, localPath);
-            directionParameter.addAll(defaultParameter);
-            command = createCommandWithOptions(directionParameter);
-        } else if (syncDirection == SyncDirectionObject.COPY_LOCAL_TO_REMOTE) {
-            Collections.addAll(directionParameter, "copy", localPath, remoteSection);
-            directionParameter.addAll(defaultParameter);
-            command = createCommandWithOptions(directionParameter);
-        }else if (syncDirection == SyncDirectionObject.COPY_REMOTE_TO_LOCAL) {
-            Collections.addAll(directionParameter, "copy", remoteSection, localPath);
-            directionParameter.addAll(defaultParameter);
-            command = createCommandWithOptions(directionParameter);
-        }else {
+        List<String> args = SyncCommandBuilder.buildSyncArgs(
+                remoteName,
+                localRemotePath,
+                remoteSection,
+                task.getLocalPath(),
+                task,
+                filters,
+                forceDryRun,
+                bisyncWorkDir,
+                bisyncNeedsResync,
+                bisyncFiltersFile
+        );
+        if (args == null) {
             return null;
         }
 
-        String[] env = getRcloneEnv();
+        String[] command = createCommandWithOptions(new ArrayList<>(args));
+        boolean allowLocalModTime = SyncDirectionObject.isBidirectional(task.getDirection())
+                && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                    || Task.CONFLICT_RESOLVE_NEWER.equals(task.getConflictResolve())
+                    || Task.CONFLICT_RESOLVE_OLDER.equals(task.getConflictResolve()));
+        String[] env = allowLocalModTime
+                ? getRcloneEnv("RCLONE_LOCAL_NO_SET_MODTIME=false")
+                : getRcloneEnv();
         try {
             return getRuntimeProcess(command, env);
         } catch (IOException e) {
@@ -894,6 +1049,43 @@ public class Rclone {
         }
 
         return process;
+    }
+
+    @Nullable
+    public Process crossTransfer(
+            String sourceSpec,
+            String targetSpec,
+            boolean isMove,
+            boolean isDir,
+            @Nullable List<String> extraFlags) {
+        ArrayList<String> args = new ArrayList<>();
+        if (isMove) {
+            args.add(isDir ? "move" : "moveto");
+        } else {
+            args.add(isDir ? "copy" : "copyto");
+        }
+        args.add(encodePath(sourceSpec));
+        args.add(encodePath(targetSpec));
+        if (isMove && isDir) {
+            args.add("--delete-empty-src-dirs");
+        }
+        if (extraFlags != null) {
+            args.addAll(extraFlags);
+        }
+        args.add("--transfers");
+        args.add("2");
+        args.add("--stats=1s");
+        args.add("--stats-log-level");
+        args.add("NOTICE");
+        args.add("--use-json-log");
+
+        String[] command = createCommandWithOptions(args);
+        try {
+            return getRuntimeProcess(command, getRcloneEnv());
+        } catch (IOException e) {
+            FLog.e(TAG, "crossTransfer: error starting rclone", e);
+            return null;
+        }
     }
 
     public Boolean moveTo(RemoteItem remote, String oldFile, String newFile) {
@@ -1427,45 +1619,272 @@ public class Rclone {
     }
 
     public void exportConfigFile(Uri uri) throws IOException {
-        File configFile = new File(rcloneConf);
-        Uri config = Uri.fromFile(configFile);
-        InputStream inputStream = context.getContentResolver().openInputStream(config);
-        OutputStream outputStream = context.getContentResolver().openOutputStream(uri);
-
-        if (inputStream == null || outputStream == null) {
-            return;
-        }
-        char[] buffer = new char[4096];
-        StringBuilder out = new StringBuilder();
-        Reader in = new InputStreamReader(inputStream, StandardCharsets.UTF_8);
-        for (int numRead; (numRead = in.read(buffer, 0, buffer.length)) > 0; ) {
-            out.append(buffer, 0, numRead);
-        }
-
-        ZipOutputStream zos = new ZipOutputStream(outputStream);
         try {
-            ZipEntry zipEntry = new ZipEntry("rcx.json");
-            zos.putNextEntry(zipEntry);
-            zos.write(Exporter.create(this.context).getBytes());
-            zos.closeEntry();
-            zipEntry = new ZipEntry("rcx.prefs");
-            zos.putNextEntry(zipEntry);
-            zos.write(SharedPreferencesBackup.export(context).getBytes());
-            zos.closeEntry();
-            zipEntry = new ZipEntry("rclone.conf");
-            zos.putNextEntry(zipEntry);
-            zos.write(out.toString().getBytes());
-            zos.closeEntry();
+            exportBackupArchive(uri, null);
+        } catch (GeneralSecurityException e) {
+            throw new IOException("Failed to export backup archive", e);
         }
-        catch (Exception e) {
-            // unable to write zip
+    }
+
+    public enum BackupImportStatus {
+        SUCCESS,
+        NEED_PASSWORD,
+        WRONG_PASSWORD,
+        INVALID_RCLONE_CONF,
+        INVALID_ARCHIVE,
+        INVALID_JSON,
+        IO_ERROR
+    }
+
+    public static final class BackupImportResult {
+        public final BackupImportStatus status;
+        public final boolean importedFullArchive;
+
+        public BackupImportResult(BackupImportStatus status, boolean importedFullArchive) {
+            this.status = status;
+            this.importedFullArchive = importedFullArchive;
         }
-        finally {
-            zos.close();
-            inputStream.close();
+    }
+
+    /**
+     * Exports tasks, triggers, filters, preferences, Dual-Pane state, rclone.conf, and SFTP keys
+     * into a unified backup archive, optionally encrypted with AES-256-GCM.
+     */
+    public void exportBackupArchive(Uri uri, @Nullable String password)
+            throws IOException, GeneralSecurityException {
+        File configFile = new File(rcloneConf);
+        byte[] rcloneConfBytes = new byte[0];
+        if (configFile.exists() && configFile.isFile()) {
+            try (InputStream configStream = new FileInputStream(configFile)) {
+                rcloneConfBytes = readAllBytes(configStream);
+            }
+        }
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(baos)) {
+            zos.putNextEntry(new ZipEntry("rcx.json"));
+            zos.write(Exporter.create(this.context).getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("rcx.prefs"));
+            zos.write(SharedPreferencesBackup.export(context).getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("rclone.conf"));
+            zos.write(rcloneConfBytes);
+            zos.closeEntry();
+
+            File sftpKeysDir = new File(context.getFilesDir(), "sftp_keys");
+            File[] keyFiles = sftpKeysDir.isDirectory() ? sftpKeysDir.listFiles() : null;
+            if (keyFiles != null) {
+                for (File keyFile : keyFiles) {
+                    if (keyFile.isFile()) {
+                        zos.putNextEntry(new ZipEntry("sftp_keys/" + keyFile.getName()));
+                        try (InputStream keyStream = new FileInputStream(keyFile)) {
+                            byte[] buf = new byte[4096];
+                            int read;
+                            while ((read = keyStream.read(buf)) > 0) {
+                                zos.write(buf, 0, read);
+                            }
+                        }
+                        zos.closeEntry();
+                    }
+                }
+            }
+        } catch (JSONException e) {
+            throw new IOException("Failed to serialize backup metadata", e);
+        }
+
+        byte[] outputBytes = baos.toByteArray();
+        if (password != null && !password.isEmpty()) {
+            outputBytes = BackupCrypto.encrypt(outputBytes, password);
+        }
+
+        OutputStream outputStream = context.getContentResolver().openOutputStream(uri);
+        if (outputStream == null) {
+            throw new IOException("Unable to open backup destination stream");
+        }
+        try {
+            outputStream.write(outputBytes);
             outputStream.flush();
+        } finally {
             outputStream.close();
         }
+    }
+
+    /**
+     * Imports either an AES-encrypted RSBK1 archive, a plain Round-Sync ZIP backup, or a raw rclone.conf.
+     */
+    public BackupImportResult importBackupArchive(Uri uri, @Nullable String password) {
+        byte[] rawBytes;
+        try (InputStream inputStream = context.getContentResolver().openInputStream(uri)) {
+            if (inputStream == null) {
+                return new BackupImportResult(BackupImportStatus.IO_ERROR, false);
+            }
+            rawBytes = readAllBytes(inputStream);
+        } catch (Exception e) {
+            return new BackupImportResult(BackupImportStatus.IO_ERROR, false);
+        }
+
+        if (BackupCrypto.isEncryptedBackup(rawBytes)) {
+            if (password == null || password.isEmpty()) {
+                return new BackupImportResult(BackupImportStatus.NEED_PASSWORD, true);
+            }
+            try {
+                rawBytes = BackupCrypto.decrypt(rawBytes, password);
+            } catch (GeneralSecurityException e) {
+                return new BackupImportResult(BackupImportStatus.WRONG_PASSWORD, true);
+            }
+        }
+
+        if (BackupCrypto.isZipArchive(rawBytes)) {
+            return importZipBackupBytes(rawBytes);
+        }
+
+        return importRawRcloneConfBytes(rawBytes);
+    }
+
+    private BackupImportResult importZipBackupBytes(byte[] zipBytes) {
+        byte[] rcloneConfBytes = null;
+        String dbJson = null;
+        String prefsJson = null;
+        Map<String, byte[]> sftpKeys = new LinkedHashMap<>();
+
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                String name = entry.getName();
+                if (!entry.isDirectory()) {
+                    if ("rclone.conf".equals(name)) {
+                        rcloneConfBytes = readAllBytes(zis);
+                    } else if ("rcx.json".equals(name)) {
+                        dbJson = new String(readAllBytes(zis), StandardCharsets.UTF_8);
+                    } else if ("rcx.prefs".equals(name)) {
+                        prefsJson = new String(readAllBytes(zis), StandardCharsets.UTF_8);
+                    } else if (name.startsWith("sftp_keys/")) {
+                        String safeName = sanitizeKeyFileName(name.substring("sftp_keys/".length()));
+                        if (safeName != null) {
+                            sftpKeys.put(safeName, readAllBytes(zis));
+                        }
+                    }
+                }
+                zis.closeEntry();
+            }
+        } catch (IOException e) {
+            return new BackupImportResult(BackupImportStatus.INVALID_ARCHIVE, true);
+        }
+
+        if (rcloneConfBytes == null) {
+            return new BackupImportResult(BackupImportStatus.INVALID_ARCHIVE, true);
+        }
+        if (dbJson == null || prefsJson == null) {
+            return new BackupImportResult(BackupImportStatus.INVALID_JSON, true);
+        }
+
+        String appsFileDir = context.getFilesDir().getPath();
+        File tempFile = new File(appsFileDir, "rclone.conf-tmp");
+        File configFile = new File(appsFileDir, "rclone.conf");
+
+        try {
+            try (FileOutputStream fos = new FileOutputStream(tempFile)) {
+                fos.write(rcloneConfBytes);
+                fos.flush();
+            }
+            if (!isValidConfig(tempFile.getAbsolutePath())) {
+                //noinspection ResultOfMethodCallIgnored
+                tempFile.delete();
+                return new BackupImportResult(BackupImportStatus.INVALID_RCLONE_CONF, true);
+            }
+
+            try {
+                new JSONObject(prefsJson);
+                Importer.createTriggerlist(dbJson);
+                Importer.createFilterList(dbJson);
+                Importer.createTasklist(dbJson);
+            } catch (JSONException e) {
+                //noinspection ResultOfMethodCallIgnored
+                tempFile.delete();
+                return new BackupImportResult(BackupImportStatus.INVALID_JSON, true);
+            }
+
+            if (!sftpKeys.isEmpty()) {
+                File sftpKeysDir = new File(context.getFilesDir(), "sftp_keys");
+                if (sftpKeysDir.exists() || sftpKeysDir.mkdirs()) {
+                    String canonicalDir = sftpKeysDir.getCanonicalPath() + File.separator;
+                    for (Map.Entry<String, byte[]> entry : sftpKeys.entrySet()) {
+                        File keyFile = new File(sftpKeysDir, entry.getKey());
+                        if (!keyFile.getCanonicalPath().startsWith(canonicalDir)) {
+                            continue;
+                        }
+                        try (FileOutputStream fos = new FileOutputStream(keyFile)) {
+                            fos.write(entry.getValue());
+                            fos.flush();
+                        }
+                        //noinspection ResultOfMethodCallIgnored
+                        keyFile.setReadable(false, false);
+                        //noinspection ResultOfMethodCallIgnored
+                        keyFile.setReadable(true, true);
+                        //noinspection ResultOfMethodCallIgnored
+                        keyFile.setWritable(false, false);
+                        //noinspection ResultOfMethodCallIgnored
+                        keyFile.setWritable(true, true);
+                    }
+                }
+            }
+
+            if (!tempFile.renameTo(configFile)) {
+                throw new IOException("Could not replace rclone.conf");
+            }
+            Importer.importJson(dbJson, context);
+            SharedPreferencesBackup.importJson(prefsJson, context);
+            return new BackupImportResult(BackupImportStatus.SUCCESS, true);
+        } catch (JSONException e) {
+            return new BackupImportResult(BackupImportStatus.INVALID_JSON, true);
+        } catch (IOException e) {
+            return new BackupImportResult(BackupImportStatus.IO_ERROR, true);
+        }
+    }
+
+    private BackupImportResult importRawRcloneConfBytes(byte[] rawBytes) {
+        String appsFileDir = context.getFilesDir().getPath();
+        File tempFile = new File(appsFileDir, "rclone.conf-tmp");
+        File configFile = new File(appsFileDir, "rclone.conf");
+        try {
+            try (FileOutputStream fos = new FileOutputStream(tempFile)) {
+                fos.write(rawBytes);
+                fos.flush();
+            }
+            if (!isValidConfig(tempFile.getAbsolutePath())) {
+                //noinspection ResultOfMethodCallIgnored
+                tempFile.delete();
+                return new BackupImportResult(BackupImportStatus.INVALID_RCLONE_CONF, false);
+            }
+            if (!tempFile.renameTo(configFile)) {
+                throw new IOException("Could not replace rclone.conf");
+            }
+            return new BackupImportResult(BackupImportStatus.SUCCESS, false);
+        } catch (IOException e) {
+            return new BackupImportResult(BackupImportStatus.IO_ERROR, false);
+        }
+    }
+
+    private static byte[] readAllBytes(InputStream inputStream) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        byte[] chunk = new byte[8192];
+        int read;
+        while ((read = inputStream.read(chunk)) != -1) {
+            buffer.write(chunk, 0, read);
+        }
+        return buffer.toByteArray();
+    }
+
+    @Nullable
+    private static String sanitizeKeyFileName(String rawName) {
+        if (rawName == null || rawName.isEmpty()) return null;
+        if (rawName.contains("/") || rawName.contains("\\") || ".".equals(rawName) || "..".equals(rawName)) {
+            return null;
+        }
+        return rawName;
     }
 
     public boolean isCompatible() {
@@ -1528,8 +1947,15 @@ public class Rclone {
         JSONArray remotesJSON;
         int versionCode = BuildConfig.VERSION_CODE;
         File file = new File(context.getCacheDir(), "rclone.provider."+versionCode);
+        long lastUpdateTime = 0L;
+        try {
+            lastUpdateTime = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+        } catch (Exception ignored) {
+        }
+        boolean cacheValid = file.exists() && (lastUpdateTime == 0L || file.lastModified() >= lastUpdateTime);
 
-        if(!file.exists()) {
+        if(!cacheValid) {
             String[] command = createCommand("config", "providers");
             StringBuilder output = new StringBuilder();
             Process process;
@@ -1601,6 +2027,300 @@ public class Rclone {
             }
         }
         return null;
+    }
+
+    public static class ConnectionTestResult {
+        public final boolean success;
+        public final int itemCount;
+        public final String errorOutput;
+
+        public ConnectionTestResult(boolean success, int itemCount, String errorOutput) {
+            this.success = success;
+            this.itemCount = itemCount;
+            this.errorOutput = errorOutput;
+        }
+    }
+
+    public ConnectionTestResult testRemoteConnection(
+            String providerType,
+            Map<String, String> options,
+            @Nullable String existingRemoteName
+    ) {
+        File tempConf = null;
+        try {
+            tempConf = File.createTempFile("remote-test-", ".conf", context.getCacheDir());
+            String[] env = getRcloneEnv();
+            String targetRemoteName;
+
+            boolean hasExisting = existingRemoteName != null && !existingRemoteName.trim().isEmpty();
+            File realConf = new File(rcloneConf);
+            if (hasExisting && realConf.exists()) {
+                try (InputStream in = new FileInputStream(realConf);
+                     OutputStream out = new FileOutputStream(tempConf)) {
+                    byte[] buf = new byte[4096];
+                    int len;
+                    while ((len = in.read(buf)) > 0) {
+                        out.write(buf, 0, len);
+                    }
+                }
+                targetRemoteName = existingRemoteName.trim();
+                if (options != null && !options.isEmpty()) {
+                    ArrayList<String> updateArgs = new ArrayList<>();
+                    updateArgs.add("config");
+                    updateArgs.add("update");
+                    updateArgs.add(targetRemoteName);
+                    for (Map.Entry<String, String> entry : options.entrySet()) {
+                        updateArgs.add(entry.getKey());
+                        updateArgs.add(entry.getValue());
+                    }
+                    updateArgs.add("--non-interactive");
+                    updateArgs.add("--obscure");
+                    String[] updateCmd = createCommandWithConfigPath(
+                            tempConf.getAbsolutePath(),
+                            updateArgs.toArray(new String[0])
+                    );
+                    CommandResult updateRes = runShortRcloneCommand(updateCmd, env, 10000L);
+                    if (updateRes.exitCode != 0) {
+                        return new ConnectionTestResult(false, 0, updateRes.stderr);
+                    }
+                }
+            } else {
+                targetRemoteName = "rclonetest";
+                ArrayList<String> createArgs = new ArrayList<>();
+                createArgs.add("config");
+                createArgs.add("create");
+                createArgs.add(targetRemoteName);
+                createArgs.add(providerType);
+                if (options != null) {
+                    for (Map.Entry<String, String> entry : options.entrySet()) {
+                        createArgs.add(entry.getKey());
+                        createArgs.add(entry.getValue());
+                    }
+                }
+                createArgs.add("--non-interactive");
+                createArgs.add("--obscure");
+                String[] createCmd = createCommandWithConfigPath(
+                        tempConf.getAbsolutePath(),
+                        createArgs.toArray(new String[0])
+                );
+                CommandResult createRes = runShortRcloneCommand(createCmd, env, 10000L);
+                if (createRes.exitCode != 0) {
+                    return new ConnectionTestResult(false, 0, createRes.stderr);
+                }
+            }
+
+            String[] listCmd = createCommandWithConfigPath(
+                    tempConf.getAbsolutePath(),
+                    "lsf",
+                    "--max-depth", "1",
+                    "--retries", "1",
+                    "--low-level-retries", "1",
+                    "--contimeout", "6s",
+                    "--timeout", "12s",
+                    targetRemoteName + ":"
+            );
+            CommandResult listRes = runShortRcloneCommand(listCmd, env, 18000L);
+            if (listRes.exitCode != 0) {
+                return new ConnectionTestResult(false, 0, listRes.stderr);
+            }
+            int count = 0;
+            if (listRes.stdout != null && !listRes.stdout.isEmpty()) {
+                for (String line : listRes.stdout.split("\n")) {
+                    if (!line.trim().isEmpty()) {
+                        count++;
+                    }
+                }
+            }
+            return new ConnectionTestResult(true, count, "");
+        } catch (IOException e) {
+            FLog.e(TAG, "testRemoteConnection: failed", e);
+            return new ConnectionTestResult(false, 0, e.getMessage() != null ? e.getMessage() : "I/O error");
+        } finally {
+            if (tempConf != null && tempConf.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                tempConf.delete();
+            }
+        }
+    }
+
+    public static class SmbTestResult {
+        public final boolean success;
+        public final List<String> shares;
+        public final String errorOutput;
+
+        public SmbTestResult(boolean success, List<String> shares, String errorOutput) {
+            this.success = success;
+            this.shares = shares;
+            this.errorOutput = errorOutput;
+        }
+    }
+
+    private static class CommandResult {
+        final int exitCode;
+        final String stdout;
+        final String stderr;
+
+        CommandResult(int exitCode, String stdout, String stderr) {
+            this.exitCode = exitCode;
+            this.stdout = stdout;
+            this.stderr = stderr;
+        }
+    }
+
+    private String[] createCommandWithConfigPath(String configPath, String... args) {
+        String cachePath = context.getCacheDir().getAbsolutePath();
+        ArrayList<String> command = new ArrayList<>();
+        command.add(rclone);
+        command.add("--cache-chunk-path");
+        command.add(cachePath);
+        command.add("--cache-db-path");
+        command.add(cachePath);
+        command.add("--config");
+        command.add(configPath);
+        command.addAll(Arrays.asList(args));
+        return command.toArray(new String[0]);
+    }
+
+    private String[] mergeEnv(String[] baseEnv, List<String> extraEnv) {
+        Map<String, String> merged = new LinkedHashMap<>();
+        addEnvEntries(merged, Arrays.asList(baseEnv));
+        addEnvEntries(merged, extraEnv);
+        String[] result = new String[merged.size()];
+        int idx = 0;
+        for (Map.Entry<String, String> entry : merged.entrySet()) {
+            result[idx++] = entry.getKey() + "=" + entry.getValue();
+        }
+        return result;
+    }
+
+    private void addEnvEntries(Map<String, String> target, List<String> entries) {
+        for (String entry : entries) {
+            int eq = entry.indexOf('=');
+            if (eq > 0) {
+                target.put(entry.substring(0, eq), entry.substring(eq + 1));
+            }
+        }
+    }
+
+    private CommandResult runShortRcloneCommand(String[] command, String[] env, long timeoutMs) {
+        Process process = null;
+        final AtomicBoolean finished = new AtomicBoolean(false);
+        final AtomicBoolean timedOut = new AtomicBoolean(false);
+        Thread watchdog = null;
+        try {
+            process = getRuntimeProcess(command, env);
+            final Process procRef = process;
+            final StringBuilder stdoutBuilder = new StringBuilder();
+            final StringBuilder stderrBuilder = new StringBuilder();
+
+            Thread stdoutThread = new Thread(() -> readStreamQuietly(procRef.getInputStream(), stdoutBuilder));
+            Thread stderrThread = new Thread(() -> readStreamQuietly(procRef.getErrorStream(), stderrBuilder));
+            stdoutThread.start();
+            stderrThread.start();
+
+            watchdog = new Thread(() -> {
+                try {
+                    Thread.sleep(timeoutMs);
+                    if (!finished.get()) {
+                        timedOut.set(true);
+                        procRef.destroy();
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            procRef.destroyForcibly();
+                        }
+                    }
+                } catch (InterruptedException ignored) {
+                }
+            });
+            watchdog.start();
+
+            int exitCode = process.waitFor();
+            finished.set(true);
+            watchdog.interrupt();
+
+            try {
+                stdoutThread.join(1000);
+                stderrThread.join(1000);
+            } catch (InterruptedException ignored) {
+            }
+
+            if (timedOut.get() && stderrBuilder.length() == 0) {
+                stderrBuilder.append("Connection timed out");
+            }
+            return new CommandResult(timedOut.get() ? -1 : exitCode, stdoutBuilder.toString(), stderrBuilder.toString().trim());
+        } catch (IOException | InterruptedException e) {
+            FLog.e(TAG, "runShortRcloneCommand: error", e);
+            return new CommandResult(-1, "", e.getMessage() != null ? e.getMessage() : "rclone execution error");
+        } finally {
+            finished.set(true);
+            if (watchdog != null) {
+                watchdog.interrupt();
+            }
+            if (process != null) {
+                process.destroy();
+            }
+        }
+    }
+
+    private void readStreamQuietly(InputStream stream, StringBuilder out) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                out.append(line).append('\n');
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    public SmbTestResult testSmbConnection(List<String> smbEnvVars, @Nullable String shareToVerify) {
+        File tempConf = null;
+        try {
+            tempConf = File.createTempFile("smb-test-", ".conf", context.getCacheDir());
+            String[] env = mergeEnv(getRcloneEnv(), smbEnvVars);
+            String remoteRoot = SmbConfigUtils.SMB_TEST_REMOTE_NAME + ":";
+            String[] rootCmd = createCommandWithConfigPath(
+                    tempConf.getAbsolutePath(),
+                    "lsjson",
+                    "--dirs-only",
+                    "--retries", "1",
+                    "--low-level-retries", "1",
+                    "--contimeout", "5s",
+                    "--timeout", "10s",
+                    remoteRoot
+            );
+
+            CommandResult rootResult = runShortRcloneCommand(rootCmd, env, 15000L);
+            List<String> shares = rootResult.exitCode == 0
+                    ? SmbConfigUtils.parseSharesFromLsjson(rootResult.stdout)
+                    : Collections.emptyList();
+
+            String normalizedShare = shareToVerify == null ? "" : SmbConfigUtils.normalizeShareName(shareToVerify);
+            if (!normalizedShare.isEmpty()) {
+                String[] shareCmd = createCommandWithConfigPath(
+                        tempConf.getAbsolutePath(),
+                        "lsjson",
+                        "--max-depth", "1",
+                        "--retries", "1",
+                        "--low-level-retries", "1",
+                        "--contimeout", "5s",
+                        "--timeout", "10s",
+                        remoteRoot + normalizedShare
+                );
+                CommandResult shareResult = runShortRcloneCommand(shareCmd, env, 15000L);
+                boolean ok = shareResult.exitCode == 0;
+                return new SmbTestResult(ok, shares, ok ? "" : shareResult.stderr);
+            }
+
+            boolean ok = rootResult.exitCode == 0;
+            return new SmbTestResult(ok, shares, ok ? "" : rootResult.stderr);
+        } catch (IOException e) {
+            FLog.e(TAG, "testSmbConnection: temp config failed", e);
+            return new SmbTestResult(false, Collections.emptyList(), e.getMessage() != null ? e.getMessage() : "I/O error");
+        } finally {
+            if (tempConf != null && tempConf.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                tempConf.delete();
+            }
+        }
     }
 
 }

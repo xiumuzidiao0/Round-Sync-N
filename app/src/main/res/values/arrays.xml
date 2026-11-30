@@ -15,6 +15,46 @@
     <string-array name="triggerTypeItems">
         <item>@string/trigger_type_schedule</item>
         <item>@string/trigger_type_interval</item>
+        <item>@string/trigger_type_charging</item>
+        <item>@string/trigger_type_wifi_ssid</item>
+        <item>@string/trigger_type_file_change</item>
+    </string-array>
+
+    <string-array name="triggerDebounceItems">
+        <item>@string/trigger_debounce_10s</item>
+        <item>@string/trigger_debounce_30s</item>
+        <item>@string/trigger_debounce_60s</item>
+        <item>@string/trigger_debounce_300s</item>
+    </string-array>
+
+    <string-array name="taskOverwriteModeItems">
+        <item>@string/task_overwrite_mode_default</item>
+        <item>@string/task_overwrite_mode_update_newer</item>
+        <item>@string/task_overwrite_mode_ignore_existing</item>
+    </string-array>
+
+    <string-array name="taskConflictResolveItems">
+        <item>@string/task_conflict_resolve_none</item>
+        <item>@string/task_conflict_resolve_newer</item>
+        <item>@string/task_conflict_resolve_older</item>
+        <item>@string/task_conflict_resolve_larger</item>
+        <item>@string/task_conflict_resolve_smaller</item>
+        <item>@string/task_conflict_resolve_path1</item>
+        <item>@string/task_conflict_resolve_path2</item>
+    </string-array>
+
+    <string-array name="taskConflictLoserItems">
+        <item>@string/task_conflict_loser_num</item>
+        <item>@string/task_conflict_loser_pathname</item>
+        <item>@string/task_conflict_loser_delete</item>
+    </string-array>
+
+    <string-array name="taskTransferCountItems">
+        <item>@string/task_transfers_1</item>
+        <item>@string/task_transfers_2</item>
+        <item>@string/task_transfers_4</item>
+        <item>@string/task_transfers_8</item>
+        <item>@string/task_transfers_16</item>
     </string-array>
 
     <string-array name="triggerIntervals">

@@ -25,4 +25,15 @@
 
     <dimen name="settingsIconSize">38dp</dimen>
     <dimen name="settingsIconMargin">16dp</dimen>
+
+    <!-- Adaptive large-screen / tablet layout tokens -->
+    <bool name="is_medium_width">false</bool>
+    <bool name="is_expanded_width">false</bool>
+    <dimen name="content_horizontal_padding">0dp</dimen>
+    <dimen name="max_form_content_width">720dp</dimen>
+    <dimen name="max_reading_content_width">760dp</dimen>
+    <dimen name="max_explorer_content_width">1120dp</dimen>
+    <dimen name="max_bottom_bar_width">600dp</dimen>
+    <dimen name="nav_drawer_permanent_width">280dp</dimen>
+    <dimen name="settings_master_pane_width">320dp</dimen>
 </resources>

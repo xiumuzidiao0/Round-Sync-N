@@ -2,4 +2,5 @@
 <resources>
     <item name="fab_add_folder" type="id" />
     <item name="fab_upload" type="id" />
+    <item name="tag_adaptive_grid_listener" type="id" />
 </resources>
