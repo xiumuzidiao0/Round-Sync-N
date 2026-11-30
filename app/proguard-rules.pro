@@ -27,9 +27,12 @@
 # ignore okhttp conscrypt warning
 -dontwarn okhttp3.internal.platform.ConscryptPlatform
 
-# keep model classes
-# -keep public class ca.pkay.rcloneexplorer.RcloneRcd.*
--keep class ca.pkay.rcloneexplorer.** { *; }
+# Keep JSON / reflection models and native / rclone boundaries
+-keep class ca.pkay.rcloneexplorer.RcloneRcd { *; }
+-keep class ca.pkay.rcloneexplorer.RcloneRcd$* { *; }
+-keep class ca.pkay.rcloneexplorer.util.Rfc3339Deserializer { *; }
+-keep class ca.pkay.rcloneexplorer.Items.** { *; }
+-keep class ca.pkay.rcloneexplorer.rclone.** { *; }
 
 
 -dontwarn org.bouncycastle.jsse.BCSSLParameters

@@ -31,6 +31,7 @@ ext {
     RCLONE_CUSTOM_VERSION_SUFFIX = '-extract'
 
     PROJECT_DIR = projectDir.absolutePath
+    CUSTOM_SRC_PATH = Paths.get(PROJECT_DIR, 'src').toString()
     CACHE_PATH = Paths.get(PROJECT_DIR, 'cache').toString()
     GOPATH = Paths.get(CACHE_PATH, 'gopath').toString()
     OUTPUT_BASE_PATH = Paths.get(PROJECT_DIR, '..', 'app', 'lib').toAbsolutePath().toString()
@@ -97,7 +98,7 @@ def getCrossCompiler(abi) {
     def os = null
     if (osName.startsWith('Windows') && osArch == 'amd64') {
         os = 'windows-x86_64'
-    } else if (osName.startsWith('Linux') && osArch == 'amd64') {
+    } else if (osName.startsWith('Linux') && ['aarch64', 'amd64'].contains(osArch)) {
         os = 'linux-x86_64'
     } else if (osName.startsWith('Mac') && ['aarch64', 'amd64'].contains(osArch)) {
         // Note that despite what the name suggests, the clang binary shipped
@@ -155,6 +156,7 @@ def buildRclone(abi) {
                 commandLine (
                     'go',
                     'build',
+                    '-mod=mod',
                     '-tags',
                     'android noselfupdate',
                     '-trimpath',
@@ -162,7 +164,7 @@ def buildRclone(abi) {
                     ldflags,
                     '-o',
                     getOutputPath(abi),
-                    RCLONE_MODULE
+                    '.'
                 )
             }
         }
@@ -197,22 +199,34 @@ task checkoutRclone(type: Exec, dependsOn: createRcloneModule) {
     }
     println "You are building rclone v${RCLONE_VERSION}"
 
-    commandLine 'go', 'get', '-v', '-d', "${RCLONE_MODULE}@v${RCLONE_VERSION}"
+    commandLine 'go', 'get', '-v', "${RCLONE_MODULE}@v${RCLONE_VERSION}"
 }
 
-task buildArm(dependsOn: checkoutRclone) {
+task syncCustomBackends(dependsOn: checkoutRclone) {
+    doLast {
+        def customDir = file(CUSTOM_SRC_PATH)
+        def cacheDir = file(CACHE_PATH)
+        delete file("${CACHE_PATH}/openlist")
+        copy {
+            from customDir
+            into cacheDir
+        }
+    }
+}
+
+task buildArm(dependsOn: syncCustomBackends) {
     configure buildRclone('armeabi-v7a')
 }
 
-task buildArm64(dependsOn: checkoutRclone) {
+task buildArm64(dependsOn: syncCustomBackends) {
     configure buildRclone('arm64-v8a')
 }
 
-task buildx86(dependsOn: checkoutRclone) {
+task buildx86(dependsOn: syncCustomBackends) {
     configure buildRclone('x86')
 }
 
-task buildx64(dependsOn: checkoutRclone) {
+task buildx64(dependsOn: syncCustomBackends) {
     configure buildRclone('x86_64')
 }
 
