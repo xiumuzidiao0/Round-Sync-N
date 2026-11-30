@@ -61,6 +61,8 @@ public class RemoteItem implements Comparable<RemoteItem>, Parcelable {
     public static final int YANDEX = 32;
     public static final int HTTP = 33;
     public static final int PREMIUMIZEME = 34;
+    public static final int SMB = 35;
+    public static final int OPENLIST = 36;
 
     private String name;
     @Deprecated
@@ -157,7 +159,7 @@ public class RemoteItem implements Comparable<RemoteItem>, Parcelable {
     }
 
     public boolean hasLinkSupport(){
-        if (isRemoteType(CRYPT, LOCAL, SAFW) || isPathAlias) {
+        if (isRemoteType(CRYPT, LOCAL, SAFW, SMB) || isPathAlias) {
             return false;
         }
         return true;
@@ -327,6 +329,8 @@ public class RemoteItem implements Comparable<RemoteItem>, Parcelable {
                 return ONEDRIVE;
             case "opendrive":
                 return OPENDRIVE;
+            case "openlist":
+                return OPENLIST;
             case "pcloud":
                 return PCLOUD;
             case "qingstor":
@@ -335,6 +339,8 @@ public class RemoteItem implements Comparable<RemoteItem>, Parcelable {
                 return S3;
             case "sftp":
                 return SFTP;
+            case "smb":
+                return SMB;
             case "union":
                 return UNION;
             case "webdav":
@@ -387,12 +393,18 @@ public class RemoteItem implements Comparable<RemoteItem>, Parcelable {
                     return R.drawable.ic_onedrive;
                 case RemoteItem.OPENDRIVE:
                     return R.drawable.ic_open_drive;
+                case RemoteItem.OPENLIST:
+                    return R.drawable.ic_openlist;
                 case RemoteItem.S3:
                     return R.drawable.ic_amazon;
                 case RemoteItem.BOX:
                     return R.drawable.ic_box;
+                case RemoteItem.FTP:
+                    return R.drawable.ic_ftp;
                 case RemoteItem.SFTP:
                     return R.drawable.ic_terminal;
+                case RemoteItem.SMB:
+                    return R.drawable.ic_smb;
                 case RemoteItem.LOCAL:
                     return R.drawable.ic_tablet_cellphone;
                 case RemoteItem.PCLOUD:

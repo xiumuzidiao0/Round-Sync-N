@@ -15,7 +15,6 @@ import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.Rclone
 import ca.pkay.rcloneexplorer.RemoteConfig.ProviderListFragment.Companion.newProviderListConfig
 import ca.pkay.rcloneexplorer.RemoteConfig.ProviderListFragment.ProviderSelectedListener
-import ca.pkay.rcloneexplorer.RuntimeConfiguration
 import ca.pkay.rcloneexplorer.rclone.Provider
 import ca.pkay.rcloneexplorer.util.ActivityHelper
 import es.dmoral.toasty.Toasty
@@ -32,10 +31,8 @@ class RemoteConfig : AppCompatActivity(), ProviderSelectedListener {
     companion object {
         const val CONFIG_EDIT_CODE = 139
         const val CONFIG_EDIT_TARGET = "CONFIG_EDIT_TARGET"
-    }
-
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(RuntimeConfiguration.attach(this, newBase))
+        private val FTP_PROMOTED_OPTIONS = setOf("explicit_tls", "tls", "no_check_certificate")
+        private val SFTP_PROMOTED_OPTIONS = setOf("key_file", "key_pem", "key_file_pass", "path_override")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,40 +47,7 @@ class RemoteConfig : AppCompatActivity(), ProviderSelectedListener {
             actionBar.setDisplayShowHomeEnabled(true)
         }
 
-        val fragmentTransaction = supportFragmentManager.beginTransaction()
-        if (savedInstanceState != null) {
-            mFragment = supportFragmentManager.findFragmentByTag("new config")
-            fragmentTransaction.replace(R.id.flFragment, getCurrentFragment(), "new config")
-            fragmentTransaction.commit()
-            val title = savedInstanceState.getString(OUTSTATE_TITLE)
-            if (title != null) {
-                supportActionBar!!.title = title
-            }
-            return
-        }
-
         mSearchBar = findViewById(R.id.search)
-
-        mFragment = newProviderListConfig()
-        fragmentTransaction.replace(R.id.flFragment, getCurrentFragment(), "config list")
-        fragmentTransaction.commit()
-        val shouldEdit = intent.getStringExtra(CONFIG_EDIT_TARGET)
-        if (shouldEdit != null) {
-            if (shouldEdit.isNotEmpty()) {
-                val rclone = Rclone(this)
-                val config = rclone.getConfig(intent.getStringExtra(CONFIG_EDIT_TARGET))
-                if (config != null) {
-                    try {
-                        val provider = rclone.getProvider(config["type"])
-                        mFragment = DynamicRemoteConfigFragment(provider.name, config)
-                        startConfig(provider)
-                    } catch (e: JSONException) {
-                        throw RuntimeException(e)
-                    }
-                }
-            }
-        }
-
         mSearchBar.setOnCloseListener {
             toggleSearch(false)
             return@setOnCloseListener true
@@ -105,11 +69,74 @@ class RemoteConfig : AppCompatActivity(), ProviderSelectedListener {
             }
         })
 
+        val fragmentTransaction = supportFragmentManager.beginTransaction()
+        if (savedInstanceState != null) {
+            mFragment = supportFragmentManager.findFragmentByTag("new config")
+            fragmentTransaction.replace(R.id.flFragment, getCurrentFragment(), "new config")
+            fragmentTransaction.commit()
+            val title = savedInstanceState.getString(OUTSTATE_TITLE)
+            if (title != null) {
+                supportActionBar!!.title = title
+            }
+            return
+        }
+
+        mFragment = newProviderListConfig()
+        fragmentTransaction.replace(R.id.flFragment, getCurrentFragment(), "config list")
+        fragmentTransaction.commit()
+        val shouldEdit = intent.getStringExtra(CONFIG_EDIT_TARGET)
+        if (shouldEdit != null) {
+            if (shouldEdit.isNotEmpty()) {
+                val rclone = Rclone(this)
+                val config = rclone.getConfig(shouldEdit)
+                if (config != null) {
+                    val type = config["type"]
+                    if (type == "smb") {
+                        mFragment = SmbRemoteConfigFragment.newInstance(shouldEdit, config)
+                        startConfigWithTitle("SMB")
+                    } else {
+                        try {
+                            val provider = rclone.getProvider(type)
+                            if (provider != null) {
+                                when (provider.name) {
+                                    "ftp" -> {
+                                        val isFtps = config["explicit_tls"].equals("true", ignoreCase = true) ||
+                                            config["tls"].equals("true", ignoreCase = true)
+                                        mFragment = DynamicRemoteConfigFragment.newForEdit(
+                                            backendProviderName = "ftp",
+                                            existingConfig = config,
+                                            promotedOptionKeys = FTP_PROMOTED_OPTIONS
+                                        )
+                                        startConfigWithTitle(if (isFtps) "FTPS" else "FTP")
+                                    }
+                                    "sftp" -> {
+                                        mFragment = DynamicRemoteConfigFragment.newForEdit(
+                                            backendProviderName = "sftp",
+                                            existingConfig = config,
+                                            promotedOptionKeys = SFTP_PROMOTED_OPTIONS
+                                        )
+                                        startConfig(provider)
+                                    }
+                                    else -> {
+                                        mFragment = DynamicRemoteConfigFragment(provider.name, config)
+                                        startConfig(provider)
+                                    }
+                                }
+                            }
+                        } catch (e: JSONException) {
+                            throw RuntimeException(e)
+                        }
+                    }
+                }
+            }
+        }
+
     }
 
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
         menuInflater.inflate(R.menu.remote_config_menu, menu)
-        mSearchIcon = menu?.findItem(R.id.app_bar_search);
+        mSearchIcon = menu?.findItem(R.id.app_bar_search)
+        mSearchIcon?.isVisible = mFragment !is SmbRemoteConfigFragment
         return true
     }
 
@@ -175,6 +202,12 @@ class RemoteConfig : AppCompatActivity(), ProviderSelectedListener {
                 }
                 startProviderlist(title)
             }
+        } else if (mFragment is SmbRemoteConfigFragment) {
+            if ((mFragment as SmbRemoteConfigFragment).isEditConfig()) {
+                finish()
+            } else {
+                startProviderlist("SMB")
+            }
         } else {
             startProviderlist()
         }
@@ -187,8 +220,38 @@ class RemoteConfig : AppCompatActivity(), ProviderSelectedListener {
             return
         }
         toggleSearch(false)
-        mFragment = DynamicRemoteConfigFragment(provider.name)
-        startConfig(provider)
+        when (provider.name) {
+            "smb" -> {
+                mFragment = SmbRemoteConfigFragment.newInstance()
+                startConfigWithTitle(provider.getNameCapitalized())
+            }
+            ProviderListFragment.VIRTUAL_FTPS_PROVIDER -> {
+                mFragment = DynamicRemoteConfigFragment.newWithPreset(
+                    backendProviderName = "ftp",
+                    presetOptions = mapOf("explicit_tls" to "true"),
+                    promotedOptionKeys = FTP_PROMOTED_OPTIONS
+                )
+                startConfigWithTitle("FTPS")
+            }
+            "ftp" -> {
+                mFragment = DynamicRemoteConfigFragment.newWithPreset(
+                    backendProviderName = "ftp",
+                    promotedOptionKeys = FTP_PROMOTED_OPTIONS
+                )
+                startConfig(provider)
+            }
+            "sftp" -> {
+                mFragment = DynamicRemoteConfigFragment.newWithPreset(
+                    backendProviderName = "sftp",
+                    promotedOptionKeys = SFTP_PROMOTED_OPTIONS
+                )
+                startConfig(provider)
+            }
+            else -> {
+                mFragment = DynamicRemoteConfigFragment(provider.name)
+                startConfig(provider)
+            }
+        }
     }
 
     private fun applyTheme() {
@@ -199,12 +262,17 @@ class RemoteConfig : AppCompatActivity(), ProviderSelectedListener {
     }
 
     private fun startConfig(provider: Provider) {
+        startConfigWithTitle(provider.getNameCapitalized())
+    }
+
+    private fun startConfigWithTitle(title: String) {
         val transaction = supportFragmentManager.beginTransaction()
         transaction.replace(R.id.flFragment, getCurrentFragment(), "new config")
         transaction.commit()
         if (supportActionBar != null) {
-            supportActionBar!!.title = provider.getNameCapitalized()
+            supportActionBar!!.title = title
         }
+        invalidateOptionsMenu()
     }
 
     private fun startProviderlist() {
@@ -218,6 +286,7 @@ class RemoteConfig : AppCompatActivity(), ProviderSelectedListener {
         if (supportActionBar != null) {
             supportActionBar!!.setTitle(R.string.title_activity_remote_config)
         }
+        invalidateOptionsMenu()
     }
 
     private fun isProviderlist(): Boolean {

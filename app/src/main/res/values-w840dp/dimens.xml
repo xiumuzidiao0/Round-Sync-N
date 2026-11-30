@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="is_medium_width">true</bool>
+    <bool name="is_expanded_width">true</bool>
+    <dimen name="content_horizontal_padding">24dp</dimen>
+    <dimen name="fab_margin">28dp</dimen>
+</resources>

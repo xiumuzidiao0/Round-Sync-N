@@ -10,6 +10,10 @@
         android:id="@+id/config_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/content_horizontal_padding"
+        android:paddingEnd="@dimen/content_horizontal_padding"
+        android:paddingBottom="88dp"
         tools:listitem="@layout/config_list_item_template" />
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton

@@ -8,7 +8,6 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
 import androidx.preference.PreferenceManager;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -24,6 +23,7 @@ import ca.pkay.rcloneexplorer.Items.RemoteItem;
 import ca.pkay.rcloneexplorer.R;
 import ca.pkay.rcloneexplorer.Rclone;
 import ca.pkay.rcloneexplorer.RecyclerViewAdapters.ShareRemotesRecyclerViewAdapter;
+import ca.pkay.rcloneexplorer.util.AdaptiveLayoutUtils;
 import jp.wasabeef.recyclerview.animators.LandingAnimator;
 
 public class ShareRemotesFragment extends Fragment {
@@ -78,7 +78,7 @@ public class ShareRemotesFragment extends Fragment {
         final Context context = view.getContext();
         RecyclerView recyclerView =  view.findViewById(R.id.share_remotes_list);
         recyclerView.setItemAnimator(new LandingAnimator());
-        recyclerView.setLayoutManager(new LinearLayoutManager(context));
+        AdaptiveLayoutUtils.setupAdaptiveGridLayout(recyclerView, 300, 3);
         ShareRemotesRecyclerViewAdapter recyclerViewAdapter = new ShareRemotesRecyclerViewAdapter(remotes, remoteClickListener);
         recyclerView.setAdapter(recyclerViewAdapter);
 

@@ -12,6 +12,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -19,6 +20,8 @@ import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.model.GlideUrl;
 import com.bumptech.glide.request.RequestOptions;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.color.MaterialColors;
 
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -35,6 +38,8 @@ import io.github.x0b.safdav.file.FileAccessError;
 public class FileExplorerRecyclerViewAdapter extends RecyclerView.Adapter<FileExplorerRecyclerViewAdapter.ViewHolder> {
 
     private static final String TAG = "FileExplorerRVA";
+    private static final int VIEW_TYPE_LIST = 0;
+    private static final int VIEW_TYPE_GRID = 1;
     private List<FileItem> files;
     private View emptyView;
     private View noSearchResultsView;
@@ -47,6 +52,7 @@ public class FileExplorerRecyclerViewAdapter extends RecyclerView.Adapter<FileEx
     private boolean showThumbnails;
     private boolean optionsDisabled;
     private boolean wrapFileNames;
+    private boolean gridMode;
     private Context context;
     private long sizeLimit;
 
@@ -77,10 +83,29 @@ public class FileExplorerRecyclerViewAdapter extends RecyclerView.Adapter<FileEx
                         context.getResources().getInteger(R.integer.default_thumbnail_size_limit));
     }
 
+    public boolean isGridMode() {
+        return gridMode;
+    }
+
+    public void setGridMode(boolean gridMode) {
+        if (this.gridMode != gridMode) {
+            this.gridMode = gridMode;
+            notifyDataSetChanged();
+        }
+    }
+
+    @Override
+    public int getItemViewType(int position) {
+        return gridMode ? VIEW_TYPE_GRID : VIEW_TYPE_LIST;
+    }
+
     @NonNull
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        View view = LayoutInflater.from(parent.getContext()).inflate(R.layout.fragment_file_explorer_item, parent, false);
+        int layoutRes = (viewType == VIEW_TYPE_GRID)
+                ? R.layout.fragment_file_explorer_grid_item
+                : R.layout.fragment_file_explorer_item;
+        View view = LayoutInflater.from(parent.getContext()).inflate(layoutRes, parent, false);
         return new ViewHolder(view);
     }
 
@@ -127,8 +152,18 @@ public class FileExplorerRecyclerViewAdapter extends RecyclerView.Adapter<FileEx
                 }
 
             } else {
+                Glide.with(context).clear(holder.fileIcon);
+                if (holder.gridCard != null) {
+                    holder.fileIcon.setScaleType(ImageView.ScaleType.CENTER);
+                }
                 holder.fileIcon.setImageResource(R.drawable.ic_file);
             }
+        } else if (!item.isDir()) {
+            Glide.with(context).clear(holder.fileIcon);
+            if (holder.gridCard != null) {
+                holder.fileIcon.setScaleType(ImageView.ScaleType.CENTER);
+            }
+            holder.fileIcon.setImageResource(R.drawable.ic_file);
         }
 
         RemoteItem itemRemote = item.getRemote();
@@ -141,15 +176,8 @@ public class FileExplorerRecyclerViewAdapter extends RecyclerView.Adapter<FileEx
         
         holder.fileName.setText(item.getName());
 
-        if (isInSelectMode) {
-            if (selectedItems.contains(item)) {
-                holder.view.setBackgroundColor(getSelectionBackgroundColor());
-            } else {
-                holder.view.setBackgroundColor(Color.TRANSPARENT);
-            }
-        } else {
-            holder.view.setBackgroundColor(Color.TRANSPARENT);
-        }
+        boolean isSelected = isInSelectMode && selectedItems.contains(item);
+        applySelectionStyle(holder, isSelected);
 
         if (isInMoveMode) {
             if (item.isDir()) {
@@ -170,7 +198,11 @@ public class FileExplorerRecyclerViewAdapter extends RecyclerView.Adapter<FileEx
             holder.fileOptions.setOnClickListener(v -> listener.onFileOptionsClicked(v, item));
         }
 
-        if (wrapFileNames) {
+        if (holder.gridCard != null) {
+            holder.fileName.setSingleLine(false);
+            holder.fileName.setMaxLines(2);
+            holder.fileName.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        } else if (wrapFileNames) {
             holder.fileName.setEllipsize(TextUtils.TruncateAt.MIDDLE);
             holder.fileName.setSingleLine(true);
         } else {
@@ -431,10 +463,39 @@ public class FileExplorerRecyclerViewAdapter extends RecyclerView.Adapter<FileEx
         return context.getColor(R.color.selectedItem);
     }
 
+    private void applySelectionStyle(@NonNull ViewHolder holder, boolean isSelected) {
+        if (holder.gridCard != null) {
+            float density = context.getResources().getDisplayMetrics().density;
+            if (isSelected) {
+                int primaryColor = MaterialColors.getColor(
+                        holder.gridCard,
+                        com.google.android.material.R.attr.colorPrimary,
+                        context.getColor(R.color.md_theme_light_primary));
+                int selectedContainer = MaterialColors.getColor(
+                        holder.gridCard,
+                        com.google.android.material.R.attr.colorSecondaryContainer,
+                        getSelectionBackgroundColor());
+                holder.gridCard.setStrokeColor(primaryColor);
+                holder.gridCard.setStrokeWidth(Math.max(2, Math.round(2f * density)));
+                holder.gridCard.setCardBackgroundColor(selectedContainer);
+            } else {
+                int surfaceColor = MaterialColors.getColor(
+                        holder.gridCard,
+                        com.google.android.material.R.attr.colorSurface,
+                        Color.TRANSPARENT);
+                holder.gridCard.setStrokeColor(context.getColor(R.color.dividerColor));
+                holder.gridCard.setStrokeWidth(Math.max(1, Math.round(1f * density)));
+                holder.gridCard.setCardBackgroundColor(surfaceColor);
+            }
+        } else {
+            holder.view.setBackgroundColor(isSelected ? getSelectionBackgroundColor() : Color.TRANSPARENT);
+        }
+    }
+
     private void onLongClickAction(FileItem item, ViewHolder holder) {
         if (selectedItems.contains(item)) {
             selectedItems.remove(item);
-            holder.view.setBackgroundColor(Color.TRANSPARENT);
+            applySelectionStyle(holder, false);
             if (selectedItems.size() == 0) {
                 isInSelectMode = false;
                 listener.onFileDeselected();
@@ -443,7 +504,7 @@ public class FileExplorerRecyclerViewAdapter extends RecyclerView.Adapter<FileEx
         } else {
             selectedItems.add(item);
             isInSelectMode = true;
-            holder.view.setBackgroundColor(getSelectionBackgroundColor());
+            applySelectionStyle(holder, true);
             listener.onFilesSelected();
         }
         notifyDataSetChanged();
@@ -452,6 +513,8 @@ public class FileExplorerRecyclerViewAdapter extends RecyclerView.Adapter<FileEx
     public class ViewHolder extends RecyclerView.ViewHolder {
 
         public final View view;
+        @Nullable
+        public final MaterialCardView gridCard;
         public final View icons;
         public final ImageView fileIcon;
         public final ImageView dirIcon;
@@ -465,6 +528,7 @@ public class FileExplorerRecyclerViewAdapter extends RecyclerView.Adapter<FileEx
         ViewHolder(View itemView) {
             super(itemView);
             this.view = itemView;
+            this.gridCard = view.findViewById(R.id.grid_card);
             this.icons = view.findViewById(R.id.icons);
             this.fileIcon = view.findViewById(R.id.file_icon);
             this.dirIcon = view.findViewById(R.id.dir_icon);

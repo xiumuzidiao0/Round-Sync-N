@@ -6,13 +6,13 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.Rclone
 import ca.pkay.rcloneexplorer.RecyclerViewAdapters.RemoteConfigListItemAdapter
 import ca.pkay.rcloneexplorer.RemoteConfig.ProviderListFragment.SelectionChangedListener
 import ca.pkay.rcloneexplorer.rclone.Provider
+import ca.pkay.rcloneexplorer.util.AdaptiveLayoutUtils
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 
 
@@ -42,6 +42,41 @@ class ProviderListFragment(private val mPreselection: String?) : Fragment() {
 
 
     companion object {
+        const val VIRTUAL_FTPS_PROVIDER = "ftps"
+
+        private val FEATURED_PROVIDER_ORDER = mapOf(
+            "webdav" to 0,
+            "smb" to 1,
+            "openlist" to 2,
+            "ftp" to 3,
+            "ftps" to 4,
+            "sftp" to 5
+        )
+
+        @JvmStatic
+        fun prepareProviders(providers: List<Provider>): List<Provider> {
+            val result = ArrayList<Provider>(providers.size + 1)
+            result.addAll(providers)
+            val hasFtp = providers.any { it.name.equals("ftp", ignoreCase = true) }
+            val hasFtps = providers.any { it.name.equals(VIRTUAL_FTPS_PROVIDER, ignoreCase = true) }
+            if (hasFtp && !hasFtps) {
+                val ftps = Provider(VIRTUAL_FTPS_PROVIDER).apply {
+                    description = "FTPS (FTP over Explicit / Implicit TLS)"
+                    prefix = "ftp"
+                }
+                result.add(ftps)
+            }
+            return sortProviders(result)
+        }
+
+        @JvmStatic
+        fun sortProviders(providers: List<Provider>): List<Provider> {
+            return providers.sortedWith(
+                compareBy<Provider> { FEATURED_PROVIDER_ORDER[it.name.lowercase()] ?: Int.MAX_VALUE }
+                    .thenBy { it.name.lowercase() }
+            )
+        }
+
         @JvmStatic
         fun newProviderListConfig(): ProviderListFragment {
             return ProviderListFragment(null)
@@ -57,7 +92,7 @@ class ProviderListFragment(private val mPreselection: String?) : Fragment() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mRclone = Rclone(this.context)
-        mProviders = mRclone?.providers ?: listOf()
+        mProviders = prepareProviders(mRclone?.providers ?: listOf())
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
@@ -91,20 +126,20 @@ class ProviderListFragment(private val mPreselection: String?) : Fragment() {
 
         val recyclerView: RecyclerView = view.findViewById(R.id.config_content)
         recyclerView.adapter = updateList()
-        recyclerView.layoutManager = LinearLayoutManager(context)
+        AdaptiveLayoutUtils.setupAdaptiveGridLayout(recyclerView, 280, 3)
     }
 
     fun updateList(): RemoteConfigListItemAdapter {
         var filteredProvider = mProviders
-        if(mProviderFilter.isNotBlank()) {
+        if (mProviderFilter.isNotBlank()) {
+            val ctx = requireContext()
             filteredProvider = filteredProvider.filter {
-                it.name.contains(mProviderFilter, true) ||
-                        it.description.contains(mProviderFilter, true)
+                RemoteConfigOptionLocalizer.matchesProviderSearchFilter(ctx, mProviderFilter, it)
             }
         }
 
         return RemoteConfigListItemAdapter(
-            ArrayList(filteredProvider.sortedWith(compareBy { it.name })),
+            ArrayList(sortProviders(filteredProvider)),
             requireContext(),
             mSelectionChangeListener,
             mPreselection
@@ -118,7 +153,7 @@ class ProviderListFragment(private val mPreselection: String?) : Fragment() {
         if(mRootView != null) {
             val recyclerView: RecyclerView = (mRootView as View).findViewById(R.id.config_content)
             recyclerView.adapter = updateList()
-            recyclerView.layoutManager = LinearLayoutManager(context)
+            AdaptiveLayoutUtils.setupAdaptiveGridLayout(recyclerView, 280, 3)
         }
     }
 }

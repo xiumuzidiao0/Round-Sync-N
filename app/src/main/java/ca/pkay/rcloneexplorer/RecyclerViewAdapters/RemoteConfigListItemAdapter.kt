@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.RemoteConfig.ProviderListFragment
+import ca.pkay.rcloneexplorer.RemoteConfig.RemoteConfigOptionLocalizer
 import ca.pkay.rcloneexplorer.rclone.Provider
 
 class RemoteConfigListItemAdapter(
@@ -34,7 +35,7 @@ class RemoteConfigListItemAdapter(
         val provider = mProvider[position]
 
         viewHolder.titleTextview.text = provider.getNameCapitalized()
-        viewHolder.descriptionTextview.text = provider.description
+        viewHolder.descriptionTextview.text = RemoteConfigOptionLocalizer.getProviderDescription(mContext, provider)
         viewHolder.icon.setImageDrawable(
             ContextCompat.getDrawable(mContext, getIconIfAvailable(provider.name))
         )
@@ -45,7 +46,8 @@ class RemoteConfigListItemAdapter(
         }
 
         if(mPreselection != null) {
-            if(provider.name == mPreselection.lowercase()){
+            if(provider.name.equals(mPreselection, ignoreCase = true) ||
+                provider.getNameCapitalized().equals(mPreselection, ignoreCase = true)){
                 val rb = viewHolder.isSelectedButton.findViewById<RadioButton>(R.id.provider_rb)
                 setSelected(rb, provider)
             }
@@ -70,7 +72,11 @@ class RemoteConfigListItemAdapter(
             "s3" -> R.drawable.ic_amazon
             "dropbox" -> R.drawable.ic_dropbox
             "pcloud" -> R.drawable.ic_pcloud
+            "ftp" -> R.drawable.ic_ftp
+            "ftps" -> R.drawable.ic_ftps
             "sftp" -> R.drawable.ic_terminal
+            "smb" -> R.drawable.ic_smb
+            "openlist" -> R.drawable.ic_openlist
             "yandex" -> R.drawable.ic_yandex_mono
             "webdav" -> R.drawable.ic_webdav
             "onedrive" -> R.drawable.ic_onedrive

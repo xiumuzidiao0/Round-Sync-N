@@ -1,43 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
-
-<androidx.coordinatorlayout.widget.CoordinatorLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
     android:orientation="vertical">
 
-    <include
-        layout="@layout/empty_directory_state" />
+    <include layout="@layout/empty_directory_state" />
 
-    <include
-        layout="@layout/no_search_results" />
+    <include layout="@layout/no_search_results" />
 
-    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-        android:id="@+id/file_explorer_srl"
+    <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_above="@+id/bottom_bar" >
+        android:layout_height="match_parent">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:id="@+id/file_explorer_list"
-            android:clipToPadding="false"
-            android:paddingBottom="54dp"
-            app:layoutManager="LinearLayoutManager"
-            tools:listitem="@layout/fragment_file_explorer_item"
-            android:focusable="true"/>
-    </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+            android:id="@+id/file_explorer_srl"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintWidth_max="@dimen/max_explorer_content_width">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/file_explorer_list"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:focusable="true"
+                android:paddingStart="@dimen/content_horizontal_padding"
+                android:paddingEnd="@dimen/content_horizontal_padding"
+                android:paddingBottom="88dp"
+                app:layoutManager="LinearLayoutManager"
+                tools:listitem="@layout/fragment_file_explorer_item" />
+        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+        <include
+            layout="@layout/bottom_bar"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_margin="8dp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintWidth_max="@dimen/max_bottom_bar_width" />
+
+        <include
+            layout="@layout/move_bar"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_margin="8dp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintWidth_max="@dimen/max_bottom_bar_width" />
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
 
     <com.leinardi.android.speeddial.SpeedDialOverlayLayout
         android:id="@+id/fab_overlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@android:color/transparent"
-        app:clickable_overlay="true"/>
+        app:clickable_overlay="true" />
 
     <com.leinardi.android.speeddial.SpeedDialView
         android:id="@+id/fab_fragment_file_explorer_list"
@@ -45,15 +73,9 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
         android:layout_margin="2dp"
-        app:sdExpansionMode="top"
         android:theme="@style/FloatingActionButtonMulti"
-        app:sdMainFabOpenedSrc="@drawable/ic_close"
-        app:sdMainFabClosedSrc="@drawable/ic_add" />
-
-    <include
-        layout="@layout/bottom_bar"/>
-
-    <include
-        layout="@layout/move_bar"/>
+        app:sdExpansionMode="top"
+        app:sdMainFabClosedSrc="@drawable/ic_add"
+        app:sdMainFabOpenedSrc="@drawable/ic_close" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

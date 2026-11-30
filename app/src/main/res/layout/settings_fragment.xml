@@ -18,8 +18,14 @@
             android:id="@+id/general_settings"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="2dp"
+            android:background="@drawable/settings_category_item_bg"
             android:clickable="true"
-            android:focusable="true">
+            android:focusable="true"
+            android:minHeight="60dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp">
 
             <ImageView
                 android:id="@+id/general_Settings_icon_background"
@@ -76,8 +82,14 @@
             android:id="@+id/file_access_settings"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="2dp"
+            android:background="@drawable/settings_category_item_bg"
             android:clickable="true"
-            android:focusable="true">
+            android:focusable="true"
+            android:minHeight="60dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp">
 
             <ImageView
                 android:id="@+id/file_access_settings_icon_background"
@@ -134,8 +146,14 @@
             android:id="@+id/look_and_feel_settings"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="2dp"
+            android:background="@drawable/settings_category_item_bg"
             android:clickable="true"
-            android:focusable="true">
+            android:focusable="true"
+            android:minHeight="60dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp">
 
             <ImageView
                 android:id="@+id/themingIconBackground"
@@ -192,8 +210,14 @@
             android:id="@+id/notification_settings"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="2dp"
+            android:background="@drawable/settings_category_item_bg"
             android:clickable="true"
-            android:focusable="true">
+            android:focusable="true"
+            android:minHeight="60dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp">
 
             <ImageView
                 android:id="@+id/notificationIconBackground"
@@ -249,8 +273,14 @@
             android:id="@+id/importSettings"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="2dp"
+            android:background="@drawable/settings_category_item_bg"
             android:clickable="true"
-            android:focusable="true">
+            android:focusable="true"
+            android:minHeight="60dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp">
 
             <ImageView
                 android:id="@+id/importSettingsIconBackground"
@@ -306,8 +336,14 @@
             android:id="@+id/exportSettings"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="2dp"
+            android:background="@drawable/settings_category_item_bg"
             android:clickable="true"
-            android:focusable="true">
+            android:focusable="true"
+            android:minHeight="60dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp">
 
             <ImageView
                 android:id="@+id/exportSettingsIconBackground"
@@ -363,8 +399,14 @@
             android:id="@+id/logging_settings"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="2dp"
+            android:background="@drawable/settings_category_item_bg"
             android:clickable="true"
-            android:focusable="true">
+            android:focusable="true"
+            android:minHeight="60dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp">
 
             <ImageView
                 android:id="@+id/loggingSettingsIconBackground"

@@ -37,11 +37,29 @@ class Provider(val name: String) {
 
         when(name) {
             "ftp" -> return "FTP"
+            "ftps" -> return "FTPS"
             "hdfs" -> return "HDFS"
             "hidrive" -> return "HiDrive"
             "sftp" -> return "SFTP"
             "smb" -> return "SMB"
+            "webdav" -> return "WebDAV"
             "http" -> return "HTTP"
+            "openlist" -> return "OpenList"
+            "onedrive" -> return "OneDrive"
+            "pcloud" -> return "pCloud"
+            "pikpak" -> return "PikPak"
+            "iclouddrive" -> return "iCloudDrive"
+            "protondrive" -> return "ProtonDrive"
+            "azureblob" -> return "AzureBlob"
+            "azurefiles" -> return "AzureFiles"
+            "seafile" -> return "Seafile"
+            "opendrive" -> return "OpenDrive"
+            "jottacloud" -> return "Jottacloud"
+            "sharefile" -> return "ShareFile"
+            "sugarsync" -> return "SugarSync"
+            "qingstor" -> return "QingStor"
+            "s3" -> return "S3"
+            "b2" -> return "B2"
         }
 
         var tempName = name
