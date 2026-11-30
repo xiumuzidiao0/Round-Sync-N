@@ -35,7 +35,57 @@ public class SyncDirectionObject {
     // The first time a bidirectional sync is used, it hast to use --resync. https://rclone.org/bisync/
     public static final int SYNC_BIDIRECTIONAL_INITIAL = 5;
     public static final int SYNC_BIDIRECTIONAL = 6;
+    public static final int MOVE_LOCAL_TO_REMOTE = 7;
+    public static final int MOVE_REMOTE_TO_LOCAL = 8;
 
+    public static final int[] SPINNER_DIRECTIONS = new int[] {
+            SYNC_LOCAL_TO_REMOTE,
+            SYNC_REMOTE_TO_LOCAL,
+            COPY_LOCAL_TO_REMOTE,
+            COPY_REMOTE_TO_LOCAL,
+            MOVE_LOCAL_TO_REMOTE,
+            MOVE_REMOTE_TO_LOCAL,
+            SYNC_BIDIRECTIONAL
+    };
+
+    public static int directionFromSpinnerPosition(int position) {
+        if (position < 0 || position >= SPINNER_DIRECTIONS.length) {
+            return SYNC_LOCAL_TO_REMOTE;
+        }
+        return SPINNER_DIRECTIONS[position];
+    }
+
+    public static int spinnerPositionFromDirection(int direction) {
+        if (direction == SYNC_BIDIRECTIONAL_INITIAL) {
+            direction = SYNC_BIDIRECTIONAL;
+        }
+        for (int i = 0; i < SPINNER_DIRECTIONS.length; i++) {
+            if (SPINNER_DIRECTIONS[i] == direction) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    public static boolean isBidirectional(int direction) {
+        return direction == SYNC_BIDIRECTIONAL_INITIAL || direction == SYNC_BIDIRECTIONAL;
+    }
+
+    public static boolean isMove(int direction) {
+        return direction == MOVE_LOCAL_TO_REMOTE || direction == MOVE_REMOTE_TO_LOCAL;
+    }
+
+    public static boolean isLocalSource(int direction) {
+        return direction == SYNC_LOCAL_TO_REMOTE
+                || direction == COPY_LOCAL_TO_REMOTE
+                || direction == MOVE_LOCAL_TO_REMOTE;
+    }
+
+    public static boolean isRemoteSource(int direction) {
+        return direction == SYNC_REMOTE_TO_LOCAL
+                || direction == COPY_REMOTE_TO_LOCAL
+                || direction == MOVE_REMOTE_TO_LOCAL;
+    }
 
     public static String[] getOptionsArray(Context context) {
         return context.getResources().getStringArray(R.array.sync_direction_array);

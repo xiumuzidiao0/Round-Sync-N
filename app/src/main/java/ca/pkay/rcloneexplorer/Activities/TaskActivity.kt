@@ -10,6 +10,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
@@ -18,6 +19,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.Toolbar
 import androidx.fragment.app.Fragment
+import ca.pkay.rcloneexplorer.BuildConfig
 import ca.pkay.rcloneexplorer.Database.DatabaseHandler
 import ca.pkay.rcloneexplorer.FilePicker
 import ca.pkay.rcloneexplorer.Fragments.FolderSelectorCallback
@@ -28,8 +30,12 @@ import ca.pkay.rcloneexplorer.Items.SyncDirectionObject
 import ca.pkay.rcloneexplorer.Items.Task
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.Rclone
+import ca.pkay.rcloneexplorer.Services.EventTriggerCoordinator
 import ca.pkay.rcloneexplorer.SpinnerAdapters.FilterSpinnerAdapter
 import ca.pkay.rcloneexplorer.util.ActivityHelper
+import ca.pkay.rcloneexplorer.util.BackupDirValidationError
+import ca.pkay.rcloneexplorer.util.BisyncStateHelper
+import ca.pkay.rcloneexplorer.util.SyncCommandBuilder
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import es.dmoral.toasty.Toasty
 import java.io.UnsupportedEncodingException
@@ -45,11 +51,26 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
     private lateinit var remotePath: EditText
     private lateinit var localPath: EditText
     private lateinit var remoteDropdown: Spinner
+    private lateinit var sourceRemoteDropdown: Spinner
+    private lateinit var labelLocalView: TextView
+    private lateinit var btnSourceModeLocal: Button
+    private lateinit var btnSourceModeRemote: Button
     private lateinit var syncDirection: Spinner
     private lateinit var fab: FloatingActionButton
 
     private lateinit var switchWifi: Switch
     private lateinit var switchMD5sum: Switch
+
+    private lateinit var unidirectionalOptionsContainer: LinearLayout
+    private lateinit var bisyncOptionsContainer: LinearLayout
+    private lateinit var overwriteModeSpinner: Spinner
+    private lateinit var conflictResolveSpinner: Spinner
+    private lateinit var conflictLoserSpinner: Spinner
+    private lateinit var transfersSpinner: Spinner
+    private lateinit var bwLimitField: EditText
+    private lateinit var bwLimitPresetButton: Button
+    private lateinit var switchDryRun: Switch
+    private lateinit var backupDirField: EditText
 
 
     private lateinit var filterDropdown: Spinner
@@ -65,7 +86,17 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
 
 
     private var existingTask: Task? = null
+    private var prefillTitle: String? = null
+    private var prefillLocalPath: String? = null
+    private var prefillRemoteName: String? = null
+    private var prefillRemotePath: String? = null
+    private var prefillDirection: Int? = null
+    private var prefillWifiOnly: Boolean? = null
     private var remotePathHolder = ""
+    private var sourceRemotePathHolder = ""
+    private var sourceIsRemote = false
+    private var sourceRemoteInitialized = false
+    private var activeRemotePickerTarget = PICKER_TARGET_REMOTE
     private var selectedFilter: Filter? = null
 
 
@@ -88,7 +119,7 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
 
                 // Todo: check if this provider is still valid; search other occurences
                 Log.e("TaskActivity provider", "recieved path: $path")
-                val provider = "content://io.github.x0b.rcx.vcp/tree/rclone/remotes/"
+                val provider = "content://${BuildConfig.VCP_AUTHORITY}/tree/rclone/remotes/"
                 if (path.startsWith(provider)) {
                     val parts = path.substring(provider.length).split(":").toTypedArray()
                     remotePath.setText(parts[1])
@@ -125,6 +156,10 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
         remotePath = findViewById(R.id.task_remote_path_textfield)
         localPath = findViewById(R.id.task_local_path_textfield)
         remoteDropdown = findViewById(R.id.task_remote_spinner)
+        sourceRemoteDropdown = findViewById(R.id.task_source_remote_spinner)
+        labelLocalView = findViewById(R.id.label_local)
+        btnSourceModeLocal = findViewById(R.id.btn_source_mode_local)
+        btnSourceModeRemote = findViewById(R.id.btn_source_mode_remote)
         syncDirection = findViewById(R.id.task_direction_spinner)
         syncDescription = findViewById(R.id.descriptionSyncDirection)
         filterDropdown = findViewById(R.id.task_filter_spinner)
@@ -134,6 +169,16 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
         fab = findViewById(R.id.saveButton)
         switchWifi = findViewById(R.id.task_wifionly)
         switchMD5sum = findViewById(R.id.task_md5sum)
+        unidirectionalOptionsContainer = findViewById(R.id.task_unidirectional_options_container)
+        bisyncOptionsContainer = findViewById(R.id.task_bisync_options_container)
+        overwriteModeSpinner = findViewById(R.id.task_overwrite_mode_spinner)
+        conflictResolveSpinner = findViewById(R.id.task_conflict_resolve_spinner)
+        conflictLoserSpinner = findViewById(R.id.task_conflict_loser_spinner)
+        transfersSpinner = findViewById(R.id.task_transfers_spinner)
+        bwLimitField = findViewById(R.id.task_bw_limit_textfield)
+        bwLimitPresetButton = findViewById(R.id.task_bw_limit_preset_button)
+        switchDryRun = findViewById(R.id.task_dry_run_switch)
+        backupDirField = findViewById(R.id.task_backup_dir_textfield)
 
         rcloneInstance = Rclone(this)
         dbHandler = DatabaseHandler(this)
@@ -149,6 +194,17 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
                         this.resources.getString(R.string.taskactivity_task_not_found)
                     ).show()
                     finish()
+                }
+            } else {
+                prefillTitle = extras.getString(EXTRA_PREFILL_TITLE)
+                prefillLocalPath = extras.getString(EXTRA_PREFILL_LOCAL_PATH)
+                prefillRemoteName = extras.getString(EXTRA_PREFILL_REMOTE_NAME)
+                prefillRemotePath = extras.getString(EXTRA_PREFILL_REMOTE_PATH)
+                if (extras.containsKey(EXTRA_PREFILL_DIRECTION)) {
+                    prefillDirection = extras.getInt(EXTRA_PREFILL_DIRECTION)
+                }
+                if (extras.containsKey(EXTRA_PREFILL_WIFI_ONLY)) {
+                    prefillWifiOnly = extras.getBoolean(EXTRA_PREFILL_WIFI_ONLY)
                 }
             }
         }
@@ -172,10 +228,11 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
             openFilterActivity()
         }
 
-        findViewById<TextView>(R.id.task_title_textfield).text = existingTask?.title
-        switchWifi.isChecked = existingTask?.wifionly ?: false
+        findViewById<TextView>(R.id.task_title_textfield).text = existingTask?.title ?: prefillTitle ?: ""
+        switchWifi.isChecked = existingTask?.wifionly ?: prefillWifiOnly ?: false
         switchMD5sum.isChecked = existingTask?.md5sum ?: false
         switchDeleteExcluded.isChecked = existingTask?.deleteExcluded ?: false
+        prepareAdvancedPolicyControls()
         prepareSyncDirectionDropdown()
         prepareLocal()
         prepareRemote()
@@ -197,7 +254,7 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
         get() {
             val tasks = dbHandler.allTasks
             val list = ArrayList<TaskNameIdPair>()
-            list.add(TaskNameIdPair(-1, "None"))
+            list.add(TaskNameIdPair(-1, getString(R.string.task_followup_none)))
             tasks.forEach{
                 list.add(TaskNameIdPair(it.id, it.title))
             }
@@ -218,9 +275,18 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
     }
 
     private fun persistTaskChanges() {
-        val updatedTask = getTaskValues(existingTask!!.id)
+        val oldTask = existingTask ?: return
+        val updatedTask = getTaskValues(oldTask.id)
         if (updatedTask != null) {
+            val endpointsChanged = oldTask.localPath != updatedTask.localPath ||
+                oldTask.remotePath != updatedTask.remotePath ||
+                oldTask.remoteId != updatedTask.remoteId ||
+                SyncDirectionObject.isBidirectional(oldTask.direction) != SyncDirectionObject.isBidirectional(updatedTask.direction)
+            if (endpointsChanged) {
+                BisyncStateHelper.clearTaskState(this, updatedTask.id)
+            }
             dbHandler.updateTask(updatedTask)
+            EventTriggerCoordinator.syncEventTriggers(this)
             finish()
         }
     }
@@ -236,36 +302,8 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
     private fun getTaskValues(id: Long): Task? {
         val taskToPopulate = Task(id)
         taskToPopulate.title = findViewById<EditText>(R.id.task_title_textfield).text.toString()
-        val remotename = remoteDropdown.selectedItem.toString()
-        taskToPopulate.remoteId = remotename
-        val direction = syncDirection.selectedItemPosition + 1
-        for (ri in rcloneInstance.remotes) {
-            if (ri.name == taskToPopulate.remoteId) {
-                taskToPopulate.remoteType = ri.type
-            }
-        }
-        taskToPopulate.remotePath = remotePath.text.toString()
-        taskToPopulate.localPath = localPath.text.toString()
-        taskToPopulate.direction = direction
-
-        taskToPopulate.wifionly = switchWifi.isChecked
-        taskToPopulate.md5sum = switchMD5sum.isChecked
-        taskToPopulate.deleteExcluded = switchDeleteExcluded.isChecked
-        taskToPopulate.filterId = if(filterDropdown.selectedItemPosition == 0 || filterDropdown.selectedItemPosition == -1) null else filterItems[filterDropdown.selectedItemPosition - 1].id
-        taskToPopulate.onFailFollowup = (onFailDropdown.selectedItem as TaskNameIdPair).id
-        taskToPopulate.onSuccessFollowup = (onSuccessDropdown.selectedItem as TaskNameIdPair).id
-
-        // Verify if data is completed
-        if (localPath.text.toString() == "") {
-            Toasty.error(
-                this.applicationContext,
-                getString(R.string.task_data_validation_error_no_local_path),
-                Toast.LENGTH_SHORT,
-                true
-            ).show()
-            return null
-        }
-        if (remotePath.text.toString() == "") {
+        val remotename = remoteDropdown.selectedItem?.toString() ?: ""
+        if (remotename.isEmpty()) {
             Toasty.error(
                 this.applicationContext,
                 getString(R.string.task_data_validation_error_no_remote_path),
@@ -274,6 +312,142 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
             ).show()
             return null
         }
+        taskToPopulate.remoteId = remotename
+        var direction = SyncDirectionObject.directionFromSpinnerPosition(syncDirection.selectedItemPosition)
+        if (existingTask?.direction == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL &&
+            direction == SyncDirectionObject.SYNC_BIDIRECTIONAL
+        ) {
+            direction = SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL
+        }
+        for (ri in rcloneInstance.remotes) {
+            if (ri.name == taskToPopulate.remoteId) {
+                taskToPopulate.remoteType = ri.type
+            }
+        }
+        taskToPopulate.remotePath = remotePath.text.toString().trim()
+        taskToPopulate.direction = direction
+
+        taskToPopulate.wifionly = switchWifi.isChecked
+        taskToPopulate.md5sum = switchMD5sum.isChecked
+        taskToPopulate.deleteExcluded = switchDeleteExcluded.isChecked
+        taskToPopulate.overwriteMode = overwriteModeSpinner.selectedItemPosition.coerceIn(0, 2)
+        taskToPopulate.conflictResolve = Task.CONFLICT_RESOLVE_VALUES.getOrElse(conflictResolveSpinner.selectedItemPosition) {
+            Task.CONFLICT_RESOLVE_NONE
+        }
+        taskToPopulate.conflictLoser = Task.CONFLICT_LOSER_VALUES.getOrElse(conflictLoserSpinner.selectedItemPosition) {
+            Task.CONFLICT_LOSER_NUM
+        }
+        taskToPopulate.transfers = Task.TRANSFER_PRESETS.getOrElse(transfersSpinner.selectedItemPosition) {
+            Task.TASK_TRANSFERS_DEFAULT
+        }
+        val rawBwLimit = bwLimitField.text.toString()
+        if (!SyncCommandBuilder.isValidBwLimit(rawBwLimit)) {
+            Toasty.error(
+                this.applicationContext,
+                getString(R.string.task_bw_limit_invalid),
+                Toast.LENGTH_LONG,
+                true
+            ).show()
+            return null
+        }
+        taskToPopulate.bwLimit = SyncCommandBuilder.normalizeBwLimit(rawBwLimit)
+        taskToPopulate.dryRun = switchDryRun.isChecked
+        taskToPopulate.backupDir = backupDirField.text.toString().trim()
+        taskToPopulate.filterId = if(filterDropdown.selectedItemPosition == 0 || filterDropdown.selectedItemPosition == -1) null else filterItems[filterDropdown.selectedItemPosition - 1].id
+        taskToPopulate.onFailFollowup = (onFailDropdown.selectedItem as TaskNameIdPair).id
+        taskToPopulate.onSuccessFollowup = (onSuccessDropdown.selectedItem as TaskNameIdPair).id
+
+        existingTask?.let { old ->
+            taskToPopulate.lastRunTime = old.lastRunTime
+            taskToPopulate.lastRunStatus = old.lastRunStatus
+            taskToPopulate.lastRunTransferred = old.lastRunTransferred
+            taskToPopulate.lastRunBytes = old.lastRunBytes
+            taskToPopulate.lastRunDurationMs = old.lastRunDurationMs
+        }
+
+        if (sourceIsRemote) {
+            val srcRemote = sourceRemoteDropdown.selectedItem?.toString() ?: ""
+            val rawInner = localPath.text.toString().trim()
+            if (srcRemote.isEmpty() || rawInner.isEmpty()) {
+                Toasty.error(
+                    this.applicationContext,
+                    getString(R.string.task_data_validation_error_no_local_path),
+                    Toast.LENGTH_SHORT,
+                    true
+                ).show()
+                return null
+            }
+            val srcItem = rcloneInstance.getRemoteItemFromName(srcRemote)
+            val srcLocalPrefix = if (srcItem != null && srcItem.isRemoteType(RemoteItem.LOCAL)) {
+                Rclone.getLocalRemotePathPrefix(srcItem, this) + "/"
+            } else {
+                ""
+            }
+            val cleanInner = if (rawInner == "//$srcRemote") "" else rawInner
+            taskToPopulate.localPath = "$srcRemote:$srcLocalPrefix$cleanInner"
+        } else {
+            taskToPopulate.localPath = localPath.text.toString().trim()
+        }
+
+        // Verify if data is completed
+        if (taskToPopulate.localPath.isEmpty()) {
+            Toasty.error(
+                this.applicationContext,
+                getString(R.string.task_data_validation_error_no_local_path),
+                Toast.LENGTH_SHORT,
+                true
+            ).show()
+            return null
+        }
+        if (taskToPopulate.remotePath.isEmpty()) {
+            Toasty.error(
+                this.applicationContext,
+                getString(R.string.task_data_validation_error_no_remote_path),
+                Toast.LENGTH_SHORT,
+                true
+            ).show()
+            return null
+        }
+
+        val selectedRemoteItem = rcloneInstance.getRemoteItemFromName(remotename)
+        val localRemotePath = if (selectedRemoteItem != null && selectedRemoteItem.isRemoteType(RemoteItem.LOCAL)) {
+            Rclone.getLocalRemotePathPrefix(selectedRemoteItem, this) + "/"
+        } else {
+            ""
+        }
+        val remotePathStr = taskToPopulate.remotePath
+        val remoteSection = if (remotePathStr == "//$remotename") {
+            "$remotename:$localRemotePath"
+        } else {
+            "$remotename:$localRemotePath$remotePathStr"
+        }
+        if (taskToPopulate.localPath == remoteSection) {
+            Toasty.error(
+                this.applicationContext,
+                getString(R.string.dual_pane_quick_backup_same_folder),
+                Toast.LENGTH_LONG,
+                true
+            ).show()
+            return null
+        }
+        val backupError = SyncCommandBuilder.validateBackupDir(
+            direction = direction,
+            remoteName = remotename,
+            localRemotePath = localRemotePath,
+            remoteSection = remoteSection,
+            localPath = taskToPopulate.localPath,
+            rawBackupDir = taskToPopulate.backupDir
+        )
+        if (backupError != null) {
+            val msgRes = when (backupError) {
+                BackupDirValidationError.REMOTE_SPEC_NOT_ALLOWED_FOR_LOCAL_DEST -> R.string.task_backup_dir_error_remote_for_local
+                BackupDirValidationError.UNRESOLVABLE_LOCAL_PATH -> R.string.task_backup_dir_error_invalid_local
+                BackupDirValidationError.OVERLAPS_SYNC_FOLDER -> R.string.task_backup_dir_error_overlap
+            }
+            Toasty.error(this.applicationContext, getString(msgRes), Toast.LENGTH_LONG, true).show()
+            return null
+        }
+
         return taskToPopulate
     }
 
@@ -287,8 +461,13 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
     }
 
     override fun selectFolder(path: String) {
-        remotePathHolder = path
-        remotePath.setText(remotePathHolder)
+        if (activeRemotePickerTarget == PICKER_SOURCE_REMOTE) {
+            sourceRemotePathHolder = path
+            localPath.setText(path)
+        } else {
+            remotePathHolder = path
+            remotePath.setText(remotePathHolder)
+        }
         fab.visibility = View.VISIBLE
     }
 
@@ -302,13 +481,110 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
         }
     }
 
-    private fun prepareLocal() {
-        existingTask.let {
-            localPath.setText(it?.localPath ?: "")
+    private fun switchSourceMode(remoteMode: Boolean, clearMismatchPath: Boolean) {
+        localPath.clearFocus()
+        if (remoteMode && remoteItems.isEmpty()) {
+            Toasty.error(this, getString(R.string.task_data_validation_error_no_remote_path), Toast.LENGTH_SHORT, true).show()
+            sourceIsRemote = false
+            sourceRemoteDropdown.visibility = View.GONE
+            labelLocalView.setText(R.string.task_edit_label_local)
+            localPath.setHint(R.string.task_edit_hint_local)
+            btnSourceModeLocal.alpha = 1.0f
+            btnSourceModeRemote.alpha = 0.55f
+            return
         }
+        sourceIsRemote = remoteMode
+        if (remoteMode) {
+            sourceRemoteDropdown.visibility = View.VISIBLE
+            labelLocalView.setText(R.string.task_edit_label_source_remote)
+            localPath.setHint(R.string.task_edit_hint_remote)
+            btnSourceModeLocal.alpha = 0.55f
+            btnSourceModeRemote.alpha = 1.0f
+            if (clearMismatchPath && SyncCommandBuilder.isExplicitLocalAbsolutePath(localPath.text.toString())) {
+                localPath.setText("")
+            }
+        } else {
+            sourceRemoteDropdown.visibility = View.GONE
+            labelLocalView.setText(R.string.task_edit_label_local)
+            localPath.setHint(R.string.task_edit_hint_local)
+            btnSourceModeLocal.alpha = 1.0f
+            btnSourceModeRemote.alpha = 0.55f
+            if (clearMismatchPath && !SyncCommandBuilder.isExplicitLocalAbsolutePath(localPath.text.toString())) {
+                localPath.setText("")
+            }
+        }
+    }
+
+    private fun prepareLocal() {
+        val rawInitial = existingTask?.localPath ?: prefillLocalPath ?: ""
+        val availableRemotes = remoteItems
+        sourceRemoteDropdown.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, availableRemotes)
+
+        val isInitialRemote = rawInitial.contains(":")
+        val initialSourceRemote = if (isInitialRemote) rawInitial.substringBefore(":") else null
+        sourceRemotePathHolder = if (isInitialRemote) {
+            rawInitial.substringAfter(":").ifEmpty { "//$initialSourceRemote" }
+        } else {
+            ""
+        }
+
+        if (initialSourceRemote != null) {
+            for ((i, remote) in availableRemotes.withIndex()) {
+                if (remote == initialSourceRemote) {
+                    sourceRemoteDropdown.setSelection(i)
+                }
+            }
+        }
+
+        sourceRemoteDropdown.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parentView: AdapterView<*>?, selectedItemView: View?, position: Int, id: Long) {
+                val chosen = sourceRemoteDropdown.selectedItem?.toString() ?: return
+                if (!sourceRemoteInitialized) {
+                    sourceRemoteInitialized = true
+                    if (initialSourceRemote == chosen && sourceRemotePathHolder.isNotEmpty()) {
+                        localPath.setText(sourceRemotePathHolder)
+                    }
+                    return
+                }
+                if (sourceIsRemote) {
+                    localPath.setText("")
+                }
+            }
+
+            override fun onNothingSelected(parentView: AdapterView<*>?) {}
+        }
+
+        if (isInitialRemote) {
+            localPath.setText(sourceRemotePathHolder)
+            switchSourceMode(remoteMode = true, clearMismatchPath = false)
+        } else {
+            localPath.setText(rawInitial)
+            switchSourceMode(remoteMode = false, clearMismatchPath = false)
+        }
+
+        btnSourceModeLocal.setOnClickListener {
+            switchSourceMode(remoteMode = false, clearMismatchPath = true)
+        }
+        btnSourceModeRemote.setOnClickListener {
+            switchSourceMode(remoteMode = true, clearMismatchPath = true)
+        }
+
         localPath.onFocusChangeListener =
-            View.OnFocusChangeListener { v: View?, hasFocus: Boolean ->
-                if (hasFocus) {
+            View.OnFocusChangeListener { _: View?, hasFocus: Boolean ->
+                if (!hasFocus) {
+                    return@OnFocusChangeListener
+                }
+                if (sourceIsRemote) {
+                    val selectedRemoteName = sourceRemoteDropdown.selectedItem?.toString()
+                    if (!selectedRemoteName.isNullOrEmpty()) {
+                        val remoteItem = rcloneInstance.getRemoteItemFromName(selectedRemoteName)
+                        if (remoteItem != null) {
+                            activeRemotePickerTarget = PICKER_SOURCE_REMOTE
+                            startRemotePicker(remoteItem, "/")
+                        }
+                    }
+                    localPath.clearFocus()
+                } else {
                     val intent = Intent(this.applicationContext, FilePicker::class.java)
                     intent.putExtra(FilePicker.FILE_PICKER_PICK_DESTINATION_TYPE, true)
                     startActivityForResult(intent, REQUEST_CODE_FP_LOCAL)
@@ -318,22 +594,23 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
 
     private fun prepareRemote() {
 
-        remotePathHolder = existingTask?.remotePath.toString()
+        val initialRemoteId = existingTask?.remoteId ?: prefillRemoteName
+        remotePathHolder = existingTask?.remotePath ?: prefillRemotePath ?: ""
         remoteDropdown.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, remoteItems)
 
-        if (existingTask != null) {
+        if (!initialRemoteId.isNullOrEmpty()) {
             for ((i, remote) in remoteItems.withIndex()) {
-                if (remote == existingTask!!.remoteId) {
+                if (remote == initialRemoteId) {
                     remoteDropdown.setSelection(i)
                 }
             }
         }
 
         remoteDropdown.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parentView: AdapterView<*>?, selectedItemView: View, position: Int, id: Long) {
+            override fun onItemSelected(parentView: AdapterView<*>?, selectedItemView: View?, position: Int, id: Long) {
                 remotePath.setText("")
-                val remotename = remoteDropdown.selectedItem.toString()
-                if(existingTask?.remoteId.equals(remotename)) {
+                val remotename = remoteDropdown.selectedItem?.toString() ?: return
+                if (initialRemoteId == remotename) {
                     remotePath.setText(remotePathHolder)
                 }
 
@@ -344,13 +621,19 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
 
         // Todo: This will break if the remote changed, but the path did not.
         //       Catch this issue by forcing the path to be emtpy
-        remotePath.onFocusChangeListener = object : View.OnFocusChangeListener {
-            override fun onFocusChange(p0: View?, p1: Boolean) {
-                startRemotePicker(
-                    rcloneInstance.getRemoteItemFromName(remoteDropdown.selectedItem.toString()), "/"
-                )
-                remotePath.clearFocus()
+        remotePath.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) {
+                return@OnFocusChangeListener
             }
+            val selectedRemoteName = remoteDropdown.selectedItem?.toString()
+            if (!selectedRemoteName.isNullOrEmpty()) {
+                val remoteItem = rcloneInstance.getRemoteItemFromName(selectedRemoteName)
+                if (remoteItem != null) {
+                    activeRemotePickerTarget = PICKER_TARGET_REMOTE
+                    startRemotePicker(remoteItem, "/")
+                }
+            }
+            remotePath.clearFocus()
         }
     }
 
@@ -474,6 +757,49 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
         startActivityForResult(intent, REQUEST_CODE_FILTER)
     }
 
+    private fun prepareAdvancedPolicyControls() {
+        val overwritePos = (existingTask?.overwriteMode ?: Task.OVERWRITE_DEFAULT).coerceIn(0, 2)
+        overwriteModeSpinner.setSelection(overwritePos)
+
+        val resolveIdx = Task.CONFLICT_RESOLVE_VALUES
+            .indexOf(existingTask?.conflictResolve ?: Task.CONFLICT_RESOLVE_NONE)
+            .coerceAtLeast(0)
+        conflictResolveSpinner.setSelection(resolveIdx)
+
+        val loserIdx = Task.CONFLICT_LOSER_VALUES
+            .indexOf(existingTask?.conflictLoser ?: Task.CONFLICT_LOSER_NUM)
+            .coerceAtLeast(0)
+        conflictLoserSpinner.setSelection(loserIdx)
+
+        val transferIdx = Task.TRANSFER_PRESETS
+            .indexOf(existingTask?.transfers ?: Task.TASK_TRANSFERS_DEFAULT)
+            .coerceAtLeast(0)
+        transfersSpinner.setSelection(transferIdx)
+
+        bwLimitField.setText(existingTask?.bwLimit ?: "")
+        bwLimitPresetButton.setOnClickListener {
+            val labels = arrayOf(
+                getString(R.string.task_bw_limit_unlimited),
+                "1 MB/s (1M)",
+                "2 MB/s (2M)",
+                "5 MB/s (5M)",
+                "10 MB/s (10M)",
+                "20 MB/s (20M)",
+                "50 MB/s (50M)"
+            )
+            val values = arrayOf("", "1M", "2M", "5M", "10M", "20M", "50M")
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.RoundedCornersDialog)
+                .setTitle(R.string.task_edit_label_bw_limit)
+                .setItems(labels) { _, which ->
+                    bwLimitField.setText(values[which])
+                }
+                .show()
+        }
+
+        switchDryRun.isChecked = existingTask?.dryRun ?: false
+        backupDirField.setText(existingTask?.backupDir ?: "")
+    }
+
     private fun prepareSyncDirectionDropdown() {
         val options = SyncDirectionObject.getOptionsArray(this)
         val directionAdapter =
@@ -482,16 +808,33 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
         syncDirection.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(
                 parentView: AdapterView<*>?,
-                selectedItemView: View,
+                selectedItemView: View?,
                 position: Int,
                 id: Long
             ) {
-                updateSpinnerDescription(position + 1)
+                val direction = SyncDirectionObject.directionFromSpinnerPosition(position)
+                updateSpinnerDescription(direction)
+                updatePolicyVisibility(direction)
             }
 
             override fun onNothingSelected(adapterView: AdapterView<*>?) {}
         }
-        syncDirection.setSelection((((existingTask?.direction?.minus(1)) ?: 0)) )
+        val initialDirection = existingTask?.direction ?: prefillDirection ?: SyncDirectionObject.SYNC_LOCAL_TO_REMOTE
+        syncDirection.setSelection(SyncDirectionObject.spinnerPositionFromDirection(initialDirection))
+        updateSpinnerDescription(initialDirection)
+        updatePolicyVisibility(initialDirection)
+    }
+
+    private fun updatePolicyVisibility(direction: Int) {
+        if (SyncDirectionObject.isBidirectional(direction)) {
+            unidirectionalOptionsContainer.visibility = View.GONE
+            bisyncOptionsContainer.visibility = View.VISIBLE
+            switchDeleteExcluded.visibility = View.GONE
+        } else {
+            unidirectionalOptionsContainer.visibility = View.VISIBLE
+            bisyncOptionsContainer.visibility = View.GONE
+            switchDeleteExcluded.visibility = View.VISIBLE
+        }
     }
 
     private fun updateSpinnerDescription(value: Int) {
@@ -505,6 +848,11 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
                 getString(R.string.description_sync_direction_copy_toremote)
             SyncDirectionObject.COPY_REMOTE_TO_LOCAL -> text =
                 getString(R.string.description_sync_direction_copy_tolocal)
+            SyncDirectionObject.MOVE_LOCAL_TO_REMOTE -> text =
+                getString(R.string.description_sync_direction_move_toremote)
+            SyncDirectionObject.MOVE_REMOTE_TO_LOCAL -> text =
+                getString(R.string.description_sync_direction_move_tolocal)
+            SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL,
             SyncDirectionObject.SYNC_BIDIRECTIONAL -> text =
                 getString(R.string.description_sync_direction_sync_bidirectional)
         }
@@ -513,9 +861,17 @@ class TaskActivity : AppCompatActivity(), FolderSelectorCallback{
 
     companion object {
         const val ID_EXTRA = "TASK_EDIT_ID"
+        const val EXTRA_PREFILL_TITLE = "TASK_PREFILL_TITLE"
+        const val EXTRA_PREFILL_LOCAL_PATH = "TASK_PREFILL_LOCAL_PATH"
+        const val EXTRA_PREFILL_REMOTE_NAME = "TASK_PREFILL_REMOTE_NAME"
+        const val EXTRA_PREFILL_REMOTE_PATH = "TASK_PREFILL_REMOTE_PATH"
+        const val EXTRA_PREFILL_DIRECTION = "TASK_PREFILL_DIRECTION"
+        const val EXTRA_PREFILL_WIFI_ONLY = "TASK_PREFILL_WIFI_ONLY"
         const val REQUEST_CODE_FP_LOCAL = 500
         const val REQUEST_CODE_FP_REMOTE = 444
         const val REQUEST_CODE_FILTER = 333
+        private const val PICKER_TARGET_REMOTE = 0
+        private const val PICKER_SOURCE_REMOTE = 1
 
     }
 

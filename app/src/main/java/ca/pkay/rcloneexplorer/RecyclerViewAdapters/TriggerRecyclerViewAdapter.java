@@ -36,6 +36,7 @@ import ca.pkay.rcloneexplorer.Items.Task;
 import ca.pkay.rcloneexplorer.Items.Trigger;
 import ca.pkay.rcloneexplorer.R;
 import ca.pkay.rcloneexplorer.Services.TriggerService;
+import ca.pkay.rcloneexplorer.util.EventTriggerUtils;
 import es.dmoral.toasty.Toasty;
 
 public class TriggerRecyclerViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>{
@@ -45,6 +46,9 @@ public class TriggerRecyclerViewAdapter extends RecyclerView.Adapter<RecyclerVie
 
     private static final int VIEW_TYPE_SCHEDULE = 0;
     private static final int VIEW_TYPE_INTERVAL = 1;
+    private static final int VIEW_TYPE_CHARGING = 2;
+    private static final int VIEW_TYPE_WIFI_SSID = 3;
+    private static final int VIEW_TYPE_FILE_CHANGE = 4;
 
     public TriggerRecyclerViewAdapter(List<Trigger> triggers, Context context) {
         this.triggers = triggers;
@@ -75,6 +79,11 @@ public class TriggerRecyclerViewAdapter extends RecyclerView.Adapter<RecyclerVie
             case VIEW_TYPE_INTERVAL:
                 View intervalView = LayoutInflater.from(parent.getContext()).inflate(R.layout.fragment_trigger_item_interval, parent, false);
                 return new IntervalViewHolder(intervalView);
+            case VIEW_TYPE_CHARGING:
+            case VIEW_TYPE_WIFI_SSID:
+            case VIEW_TYPE_FILE_CHANGE:
+                View eventView = LayoutInflater.from(parent.getContext()).inflate(R.layout.fragment_trigger_item_interval, parent, false);
+                return new EventViewHolder(eventView);
         }
     }
 
@@ -107,6 +116,18 @@ public class TriggerRecyclerViewAdapter extends RecyclerView.Adapter<RecyclerVie
                 intervalView.mIcon.setOnClickListener(v -> setIconListener(selectedTrigger, intervalView.mIcon));
                 intervalView.mOptions.setOnClickListener(v -> showFileMenu(v, selectedTrigger));
                 intervalView.setTime(selectedTrigger, context);
+                break;
+
+            case VIEW_TYPE_CHARGING:
+            case VIEW_TYPE_WIFI_SSID:
+            case VIEW_TYPE_FILE_CHANGE:
+                EventViewHolder eventView = (EventViewHolder) holder;
+                eventView.mName.setText(selectedTrigger.getTitle());
+                eventView.mTarget.setText(targetTaskTitle);
+                updateStatusIcon(selectedTrigger, eventView.mIcon);
+                eventView.mIcon.setOnClickListener(v -> setIconListener(selectedTrigger, eventView.mIcon));
+                eventView.mOptions.setOnClickListener(v -> showFileMenu(v, selectedTrigger));
+                eventView.bindSummary(selectedTrigger, context);
                 break;
         }
     }
@@ -147,14 +168,20 @@ public class TriggerRecyclerViewAdapter extends RecyclerView.Adapter<RecyclerVie
     }
 
     private void copyTrigger(Trigger trigger){
-        trigger.setTitle(trigger.getTitle() + context.getString(R.string.trigger_copy_suffix));
-        Trigger newTrigger = (new DatabaseHandler(context)).createTrigger(trigger, false);
+        Trigger copy = Trigger.Companion.fromString(trigger.toJsonString());
+        copy.setId(Trigger.TRIGGER_ID_DOESNTEXIST);
+        copy.setTitle(trigger.getTitle() + context.getString(R.string.trigger_copy_suffix));
+        Trigger newTrigger = (new DatabaseHandler(context)).createTrigger(copy, false);
         triggers.add(newTrigger);
         notifyItemInserted(triggers.size() - 1);
+        if (newTrigger.isEnabled()) {
+            new TriggerService(context).queueSingleTrigger(newTrigger);
+        }
     }
 
     public void deleteTrigger(Trigger trigger) {
         new DatabaseHandler(context).deleteTrigger(trigger.getId());
+        new TriggerService(context).cancelTrigger(trigger.getId());
         int index = triggers.indexOf(trigger);
         if (index >= 0) {
             triggers.remove(index);
@@ -221,9 +248,11 @@ public class TriggerRecyclerViewAdapter extends RecyclerView.Adapter<RecyclerVie
         }
 
 
-        private void setTextViewValue(TextView view, boolean disabled){
-            if(!disabled){
+        private void setTextViewValue(TextView view, boolean enabled){
+            if (!enabled) {
                 view.setPaintFlags(view.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+            } else {
+                view.setPaintFlags(view.getPaintFlags() & (~Paint.STRIKE_THRU_TEXT_FLAG));
             }
         }
 
@@ -284,6 +313,60 @@ public class TriggerRecyclerViewAdapter extends RecyclerView.Adapter<RecyclerVie
                     text = context.getString(R.string.trigger_interval_60_min);
             }
             mIinterval.setText(text);
+        }
+    }
+
+    public static class EventViewHolder extends RecyclerView.ViewHolder {
+
+        final View mView;
+        final ImageButton mIcon;
+        final TextView mName;
+        final ImageButton mOptions;
+        final TextView mSummary;
+        final TextView mTarget;
+
+        EventViewHolder(View itemView) {
+            super(itemView);
+            mView = itemView;
+            mIcon = mView.findViewById(R.id.triggerIcon);
+            mName = mView.findViewById(R.id.triggerName);
+            mOptions = mView.findViewById(R.id.triggerOptions);
+            mTarget = mView.findViewById(R.id.trigger_target);
+            mSummary = mView.findViewById(R.id.intervalLabel);
+        }
+
+        public void bindSummary(Trigger trigger, Context context) {
+            List<String> ssids = EventTriggerUtils.parseSsidList(trigger.getWifiSsid());
+            String ssidText = String.join(", ", ssids);
+            String text;
+            switch (trigger.getType()) {
+                case Trigger.TRIGGER_TYPE_CHARGING:
+                    text = context.getString(R.string.trigger_summary_charging);
+                    if (!ssidText.isEmpty()) {
+                        text += " (" + ssidText + ")";
+                    }
+                    break;
+                case Trigger.TRIGGER_TYPE_WIFI_SSID:
+                    text = context.getString(R.string.trigger_summary_wifi_ssid,
+                            ssidText.isEmpty() ? "*" : ssidText);
+                    if (trigger.getRequireCharging()) {
+                        text += " · " + context.getString(R.string.trigger_summary_charging_suffix);
+                    }
+                    break;
+                case Trigger.TRIGGER_TYPE_FILE_CHANGE:
+                default:
+                    String watch = trigger.getWatchPath().trim();
+                    String pathDisplay = watch.isEmpty()
+                            ? context.getString(R.string.trigger_summary_watch_task_default)
+                            : watch;
+                    text = context.getString(R.string.trigger_summary_file_change, pathDisplay)
+                            + " (" + trigger.getDebounceSeconds() + "s)";
+                    if (trigger.getRequireCharging()) {
+                        text += " · " + context.getString(R.string.trigger_summary_charging_suffix);
+                    }
+                    break;
+            }
+            mSummary.setText(text);
         }
     }
 }

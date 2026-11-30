@@ -5,6 +5,13 @@
         android:icon="@drawable/ic_cloud_download_black_24dp"
         android:title="@string/start_task" />
     <item
+        android:id="@+id/action_dry_run_task"
+        android:title="@string/task_menu_dry_run" />
+    <item
+        android:id="@+id/action_force_resync_task"
+        android:title="@string/task_menu_force_resync"
+        android:visible="false" />
+    <item
         android:id="@+id/action_edit_task"
         android:icon="@drawable/ic_edit_black"
         android:title="@string/edit" />

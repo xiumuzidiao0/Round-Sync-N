@@ -11,7 +11,6 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import ca.pkay.rcloneexplorer.Database.DatabaseHandler;
@@ -21,6 +20,7 @@ import ca.pkay.rcloneexplorer.RecyclerViewAdapters.TriggerRecyclerViewAdapter;
 import ca.pkay.rcloneexplorer.Services.TriggerService;
 import ca.pkay.rcloneexplorer.Activities.TaskActivity;
 import ca.pkay.rcloneexplorer.Activities.TriggerActivity;
+import ca.pkay.rcloneexplorer.util.AdaptiveLayoutUtils;
 import jp.wasabeef.recyclerview.animators.LandingAnimator;
 
 public class TriggerFragment extends Fragment {
@@ -122,7 +122,7 @@ public class TriggerFragment extends Fragment {
         }
 
         RecyclerView recyclerView =  v.findViewById(R.id.trigger_list);
-        recyclerView.setLayoutManager(new LinearLayoutManager(c));
+        AdaptiveLayoutUtils.setupAdaptiveGridLayout(recyclerView, 360, 2);
         recyclerView.setItemAnimator(new LandingAnimator());
 
         TriggerRecyclerViewAdapter recyclerViewAdapter = new TriggerRecyclerViewAdapter(dbHandler.getAllTrigger(), c);

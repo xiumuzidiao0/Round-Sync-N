@@ -36,6 +36,9 @@ import ca.pkay.rcloneexplorer.Items.RemoteItem;
 import ca.pkay.rcloneexplorer.Items.SyncDirectionObject;
 import ca.pkay.rcloneexplorer.Items.Task;
 import ca.pkay.rcloneexplorer.R;
+import ca.pkay.rcloneexplorer.Services.EventTriggerCoordinator;
+import ca.pkay.rcloneexplorer.util.BisyncStateHelper;
+import ca.pkay.rcloneexplorer.util.TaskStatsFormatter;
 import ca.pkay.rcloneexplorer.workmanager.SyncManager;
 import es.dmoral.toasty.Toasty;
 
@@ -73,23 +76,24 @@ public class TasksRecyclerViewAdapter extends RecyclerView.Adapter<TasksRecycler
 
         int direction = selectedTask.getDirection();
 
-        if(direction == SyncDirectionObject.SYNC_LOCAL_TO_REMOTE || direction == SyncDirectionObject.COPY_LOCAL_TO_REMOTE){
+        holder.from.setText(this.context.getString(R.string.task_item_label_from));
+        holder.to.setText(this.context.getString(R.string.task_item_label_to));
+        holder.fromID.setVisibility(View.VISIBLE);
+        holder.toID.setVisibility(View.VISIBLE);
+
+        if (SyncDirectionObject.isLocalSource(direction)) {
             holder.fromID.setVisibility(View.GONE);
             holder.fromPath.setText(selectedTask.getLocalPath());
 
             holder.toID.setText(String.format("%s:", selectedTask.getRemoteId()));
             holder.toPath.setText(selectedTask.getRemotePath());
-        }
-
-        if(direction == SyncDirectionObject.SYNC_REMOTE_TO_LOCAL || direction == SyncDirectionObject.COPY_REMOTE_TO_LOCAL){
+        } else if (SyncDirectionObject.isRemoteSource(direction)) {
             holder.fromID.setText(String.format("%s:", selectedTask.getRemoteId()));
             holder.fromPath.setText(selectedTask.getRemotePath());
 
             holder.toID.setVisibility(View.GONE);
             holder.toPath.setText(selectedTask.getLocalPath());
-        }
-
-        if(direction == SyncDirectionObject.SYNC_BIDIRECTIONAL || direction == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL){
+        } else if (SyncDirectionObject.isBidirectional(direction)) {
             holder.fromID.setText(String.format("%s:", selectedTask.getRemoteId()));
             holder.fromPath.setText(selectedTask.getRemotePath());
 
@@ -100,18 +104,49 @@ public class TasksRecyclerViewAdapter extends RecyclerView.Adapter<TasksRecycler
             holder.from.setText(this.context.getString(R.string.task_item_label_from_bisync));
         }
 
+        String directionLabel;
         switch (direction){
             case SyncDirectionObject.COPY_LOCAL_TO_REMOTE:
             case SyncDirectionObject.COPY_REMOTE_TO_LOCAL:
-                holder.taskSyncDirection.setText(view.getResources().getString(R.string.copy));
+                directionLabel = context.getString(R.string.copy);
+                break;
+            case SyncDirectionObject.MOVE_LOCAL_TO_REMOTE:
+            case SyncDirectionObject.MOVE_REMOTE_TO_LOCAL:
+                directionLabel = context.getString(R.string.move);
                 break;
             case SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL:
             case SyncDirectionObject.SYNC_BIDIRECTIONAL:
-                holder.taskSyncDirection.setText(view.getResources().getString(R.string.bisync));
+                directionLabel = context.getString(R.string.bisync);
                 break;
             default:
-                holder.taskSyncDirection.setText(view.getResources().getString(R.string.sync));
+                directionLabel = context.getString(R.string.sync);
                 break;
+        }
+        if (selectedTask.getDryRun()) {
+            directionLabel = directionLabel + " · " + context.getString(R.string.task_badge_dry_run);
+        }
+        String bw = selectedTask.getBwLimit();
+        if (bw != null && !bw.trim().isEmpty()) {
+            directionLabel = directionLabel + " · " + context.getString(R.string.task_badge_bw_limit, bw.trim());
+        }
+        holder.taskSyncDirection.setText(directionLabel);
+
+        if (selectedTask.getLastRunTime() > 0L && selectedTask.getLastRunStatus() != Task.LAST_RUN_NONE) {
+            String summary = TaskStatsFormatter.formatCompactSummary(
+                    selectedTask.getLastRunStatus(),
+                    TaskStatsFormatter.formatTimestamp(selectedTask.getLastRunTime()),
+                    selectedTask.getLastRunTransferred(),
+                    selectedTask.getLastRunBytes(),
+                    selectedTask.getLastRunDurationMs(),
+                    context.getString(R.string.task_stats_status_success),
+                    context.getString(R.string.task_stats_status_failed),
+                    context.getString(R.string.task_stats_status_cancelled),
+                    context.getString(R.string.task_stats_files_unit)
+            );
+            holder.taskLastRunStats.setText(summary);
+            holder.taskLastRunStats.setVisibility(View.VISIBLE);
+        } else {
+            holder.taskLastRunStats.setVisibility(View.GONE);
         }
 
         holder.fileOptions.setOnClickListener(v-> {
@@ -142,8 +177,10 @@ public class TasksRecyclerViewAdapter extends RecyclerView.Adapter<TasksRecycler
     }
 
     private void copyTask(Task task) {
-        task.setTitle(task.getTitle() + context.getString(R.string.task_copy_suffix));
-        Task newTask = (new DatabaseHandler(context)).createTask(task, false);
+        Task copy = Task.Companion.fromString(task.toJsonString());
+        copy.setId(0L);
+        copy.setTitle(task.getTitle() + context.getString(R.string.task_copy_suffix));
+        Task newTask = (new DatabaseHandler(context)).createTask(copy, false);
         tasks.add(newTask);
         notifyItemInserted(tasks.size() - 1);
     }
@@ -167,10 +204,18 @@ public class TasksRecyclerViewAdapter extends RecyclerView.Adapter<TasksRecycler
     private void showFileMenu(View view, final Task task) {
         PopupMenu popupMenu = new PopupMenu(context, view);
         popupMenu.getMenuInflater().inflate(R.menu.task_item_menu, popupMenu.getMenu());
+        popupMenu.getMenu().findItem(R.id.action_force_resync_task)
+                .setVisible(SyncDirectionObject.isBidirectional(task.getDirection()));
         popupMenu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case R.id.action_start_task:
                     startTask(task);
+                    break;
+                case R.id.action_dry_run_task:
+                    new SyncManager(context).queue(task.getId(), true, false);
+                    break;
+                case R.id.action_force_resync_task:
+                    new SyncManager(context).queue(task.getId(), false, true);
                     break;
                 case R.id.action_edit_task:
                     editTask(task);
@@ -180,7 +225,8 @@ public class TasksRecyclerViewAdapter extends RecyclerView.Adapter<TasksRecycler
                     break;
                 case R.id.action_delete_task:
                     new DatabaseHandler(context).deleteTask(task.getId());
-                    notifyDataSetChanged();
+                    BisyncStateHelper.clearTaskState(context, task.getId());
+                    EventTriggerCoordinator.syncEventTriggers(context);
                     removeItem(task);
                     break;
                 case R.id.action_copy_id_task:
@@ -216,6 +262,7 @@ public class TasksRecyclerViewAdapter extends RecyclerView.Adapter<TasksRecycler
         final TextView fromPath;
         final ImageButton fileOptions;
         final TextView taskSyncDirection;
+        final TextView taskLastRunStats;
 
         ViewHolder(View itemView) {
             super(itemView);
@@ -229,6 +276,7 @@ public class TasksRecyclerViewAdapter extends RecyclerView.Adapter<TasksRecycler
             this.toPath = view.findViewById(R.id.toPath);
             this.fromPath = view.findViewById(R.id.fromPath);
             this.taskSyncDirection = view.findViewById(R.id.task_sync_direction);
+            this.taskLastRunStats = view.findViewById(R.id.task_last_run_stats);
             this.fileOptions = view.findViewById(R.id.file_options);
         }
     }

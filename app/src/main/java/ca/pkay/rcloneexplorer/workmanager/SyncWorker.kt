@@ -15,10 +15,12 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import ca.pkay.rcloneexplorer.Database.DatabaseHandler
 import ca.pkay.rcloneexplorer.Items.RemoteItem
+import ca.pkay.rcloneexplorer.Items.SyncDirectionObject
 import ca.pkay.rcloneexplorer.Items.Task
 import ca.pkay.rcloneexplorer.Log2File
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.Rclone
+import ca.pkay.rcloneexplorer.Services.EventTriggerCoordinator
 import ca.pkay.rcloneexplorer.notifications.GenericSyncNotification
 import ca.pkay.rcloneexplorer.notifications.ReportNotifications
 import ca.pkay.rcloneexplorer.notifications.SyncServiceNotifications
@@ -27,7 +29,6 @@ import ca.pkay.rcloneexplorer.notifications.support.StatusObject
 import ca.pkay.rcloneexplorer.util.FLog
 import ca.pkay.rcloneexplorer.util.SyncLog
 import ca.pkay.rcloneexplorer.util.WifiConnectivitiyUtil
-import kotlinx.serialization.json.Json
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -41,6 +42,8 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
     companion object {
         const val TASK_ID = "TASK_ID"
         const val TASK_EPHEMERAL = "TASK_EPHEMERAL"
+        const val TASK_FORCE_DRY_RUN = "TASK_FORCE_DRY_RUN"
+        const val TASK_FORCE_RESYNC = "TASK_FORCE_RESYNC"
         private const val TAG = "SyncWorker"
 
         //those Extras do not follow the above schema, because they are exposed to external applications
@@ -79,7 +82,13 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
     private var failureReason = FAILURE_REASON.NO_FAILURE
     private var endNotificationAlreadyPosted = false
     private var silentRun = false
+    private var forceDryRun = false
+    private var forceResync = false
+    private var isDryRun = false
+    private var connectivityReceiverRegistered = false
     private val ongoingNotificationID = Random().nextInt()
+    private var runStartMs = System.currentTimeMillis()
+    private var statsRecorded = false
 
 
     // Task
@@ -103,6 +112,8 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
 
 
         var ephemeralTask: Task? = null
+        forceDryRun = inputData.getBoolean(TASK_FORCE_DRY_RUN, false)
+        forceResync = inputData.getBoolean(TASK_FORCE_RESYNC, false)
 
         if(inputData.keyValueMap.containsKey(TASK_ID)){
             val id = inputData.getLong(TASK_ID, -1)
@@ -113,24 +124,29 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
             val taskString = inputData.getString(TASK_EPHEMERAL) ?: ""
             if(taskString.isNotEmpty()) {
                 try {
-                    ephemeralTask = Json.decodeFromString<Task>(taskString)
+                    ephemeralTask = Task.fromString(taskString)
                 } catch (e: Exception) {
                     log("Could not deserialize")
                 }
             }
         }
 
-        if (ephemeralTask != null) {
-            mTask = ephemeralTask
-            handleTask()
-            postSync()
-        } else {
-            postSync()
-            return Result.failure()
-        }
+        try {
+            if (ephemeralTask != null) {
+                mTask = ephemeralTask
+                handleTask()
+                postSync()
+            } else {
+                failureReason = FAILURE_REASON.NO_TASK
+                postSync()
+                return Result.failure()
+            }
 
-        // Indicate whether the work finished successfully with the Result
-        return Result.success()
+            // Indicate whether the work finished successfully with the Result
+            return Result.success()
+        } finally {
+            unregisterConnectivityReceiverSafely()
+        }
     }
 
     override fun onStopped() {
@@ -143,32 +159,68 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
 
     private fun finishWork() {
         sRcloneProcess?.destroy()
-        mContext.unregisterReceiver(connectivityChangeBroadcastReceiver)
+        unregisterConnectivityReceiverSafely()
         postSync()
+    }
+
+    private fun unregisterConnectivityReceiverSafely() {
+        if (!connectivityReceiverRegistered) {
+            return
+        }
+        try {
+            mContext.unregisterReceiver(connectivityChangeBroadcastReceiver)
+        } catch (ignored: IllegalArgumentException) {
+        } finally {
+            connectivityReceiverRegistered = false
+        }
     }
 
     private fun handleTask() {
         mTitle = mTask.title
         mNotificationManager.setCancelId(id)
-        val remoteItem = RemoteItem(mTask.remoteId, mTask.remoteType, "")
+        val remoteItem = mRclone.getRemoteItemFromName(mTask.remoteId)
+            ?: RemoteItem(mTask.remoteId, mTask.remoteType, "")
 
-        if (mTask.title == "") {
+        if (mTitle == "") {
             mTitle = mTask.remotePath
+        }
+        isDryRun = mTask.dryRun || forceDryRun
+        if (isDryRun) {
+            mTitle = "${getString(R.string.sync_dry_run_prefix)} $mTitle"
         }
         if(arePreconditionsMet()) {
             val taskFilter = if(mTask.filterId != null ) mDatabase.getFilter(mTask.filterId!!) else null;
             val taskFilterList = taskFilter?.getFilters() ?: ArrayList()
-            sRcloneProcess = mRclone.sync(
-                remoteItem,
-                mTask.localPath,
-                mTask.remotePath,
-                mTask.direction,
-                mTask.md5sum,
-                taskFilterList,
-                mTask.deleteExcluded
-            )
-            handleSync(mTitle)
-            sendUploadFinishedBroadcast(remoteItem.name, mTask.remotePath)
+            val writesLocal = !isDryRun && !SyncDirectionObject.isLocalSource(mTask.direction) && !mTask.localPath.contains(":")
+            if (writesLocal) {
+                EventTriggerCoordinator.markLocalWriteStarted(mTask.id, mTask.localPath)
+            }
+            try {
+                runStartMs = System.currentTimeMillis()
+                sRcloneProcess = mRclone.sync(
+                    remoteItem,
+                    mTask,
+                    taskFilterList,
+                    forceDryRun,
+                    forceResync
+                )
+                handleSync(mTitle)
+            } finally {
+                if (writesLocal) {
+                    EventTriggerCoordinator.markLocalWriteFinished(mTask.id, mTask.localPath)
+                }
+            }
+            if (!isDryRun && failureReason == FAILURE_REASON.NO_FAILURE &&
+                mTask.direction == SyncDirectionObject.SYNC_BIDIRECTIONAL_INITIAL
+            ) {
+                mTask.direction = SyncDirectionObject.SYNC_BIDIRECTIONAL
+                if (mTask.id > 0L) {
+                    mDatabase.updateTask(mTask)
+                }
+            }
+            if (!isDryRun) {
+                sendUploadFinishedBroadcast(remoteItem.name, mTask.remotePath)
+            }
         }
     }
 
@@ -183,13 +235,14 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
                     val line = iterator.next()
                     try {
                         val logline = JSONObject(line)
-                        //todo: migrate this to StatusObject, so that we can handle everything properly.
-                        if (logline.getString("level") == "error") {
+                        val level = logline.optString("level", "")
+                        val msg = logline.optString("msg", "")
+                        if (level == "error") {
                             if (sIsLoggingEnabled) {
                                 log2File?.log(line)
                             }
                             statusObject.parseLoglineToStatusObject(logline)
-                        } else if (logline.getString("level") == "warning") {
+                        } else if (level == "warning" || level == "notice" || msg.contains("--dry-run", ignoreCase = true)) {
                             statusObject.parseLoglineToStatusObject(logline)
                         }
 
@@ -211,17 +264,47 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
                 FLog.e(TAG, "onHandleIntent: error reading stdout", e)
             }
             try {
-                localProcessReference.waitFor()
+                val exitCode = localProcessReference.waitFor()
+                if (exitCode != 0 && failureReason == FAILURE_REASON.NO_FAILURE) {
+                    failureReason = FAILURE_REASON.RCLONE_ERROR
+                }
             } catch (e: InterruptedException) {
                 FLog.e(TAG, "onHandleIntent: error waiting for process", e)
             }
         } else {
             log("Sync: No Rclone Process!")
+            if (failureReason == FAILURE_REASON.NO_FAILURE) {
+                failureReason = FAILURE_REASON.RCLONE_ERROR
+            }
         }
         mNotificationManager.cancelSyncNotification(ongoingNotificationID)
     }
 
+    private fun recordRunStatsOnce() {
+        if (statsRecorded || isDryRun || !::mTask.isInitialized || mTask.id <= 0L) {
+            return
+        }
+        statsRecorded = true
+        val status = when (failureReason) {
+            FAILURE_REASON.NO_FAILURE -> Task.LAST_RUN_SUCCESS
+            FAILURE_REASON.CANCELLED -> Task.LAST_RUN_CANCELLED
+            else -> Task.LAST_RUN_FAILED
+        }
+        val transferred = maxOf(statusObject.getTransfers(), statusObject.getTotalTransfers())
+        val bytes = maxOf(statusObject.getBytesTransferred(), statusObject.getTotalBytes())
+        val durationMs = (System.currentTimeMillis() - runStartMs).coerceAtLeast(0L)
+        mDatabase.updateTaskRunStats(
+            taskId = mTask.id,
+            runTimeMs = System.currentTimeMillis(),
+            status = status,
+            transferred = transferred,
+            bytes = bytes,
+            durationMs = durationMs
+        )
+    }
+
     private fun postSync() {
+        recordRunStatsOnce()
         if (endNotificationAlreadyPosted) {
             return
         }
@@ -232,14 +315,17 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
         val notificationId = System.currentTimeMillis().toInt()
 
         var content = mContext.getString(R.string.operation_failed_unknown, mTitle)
+        val safeTaskId = if (::mTask.isInitialized) mTask.id else -1L
         when (failureReason) {
             FAILURE_REASON.NO_FAILURE -> {
                 showSuccessNotification(notificationId)
-                followupTask(mTask.onSuccessFollowup)
+                if (!isDryRun && ::mTask.isInitialized) {
+                    followupTask(mTask.onSuccessFollowup)
+                }
                 return
             }
             FAILURE_REASON.CANCELLED -> {
-                showCancelledNotification(notificationId)
+                showCancelledNotification(notificationId, safeTaskId)
                 endNotificationAlreadyPosted = true
                 return
             }
@@ -259,18 +345,20 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
                 content = mContext.getString(R.string.operation_failed_unknown_rclone_error, mTitle)
             }
         }
-        followupTask(mTask.onFailFollowup)
-        showFailNotification(notificationId, content)
+        if (!isDryRun && ::mTask.isInitialized) {
+            followupTask(mTask.onFailFollowup)
+        }
+        showFailNotification(notificationId, content, safeTaskId)
         endNotificationAlreadyPosted = true
         finishWork()
     }
 
-    private fun showCancelledNotification(notificationId: Int) {
+    private fun showCancelledNotification(notificationId: Int, taskId: Long) {
         SyncLog.info(mContext, mTitle, mContext.getString(R.string.operation_failed_cancelled))
         mNotificationManager.showCancelledNotificationOrReport(
             mTitle,
             notificationId,
-            mTask.id
+            taskId
         )
     }
 
@@ -295,6 +383,14 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
     // this is currently only a useless mapper. It is supposed to keep this worker in sync with the ephemeral one.
     // when they are merged eventually, this can be easily extracted.
     private fun generateSuccessMessage(statusObject: StatusObject): String {
+        if (isDryRun) {
+            if (statusObject.dryRunActionCount == 0) {
+                return mContext.getString(R.string.sync_dry_run_summary_none)
+            }
+            val header = mContext.getString(R.string.sync_dry_run_summary, statusObject.dryRunActionCount)
+            val preview = statusObject.dryRunPreviewLines.take(5).joinToString("\n")
+            return if (preview.isNotEmpty()) "$header\n$preview" else header
+        }
         var message = mContext.resources.getQuantityString(
                 R.plurals.operation_success_description,
                 statusObject.getTotalTransfers(),
@@ -319,7 +415,7 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
         return message
     }
 
-    private fun showFailNotification(notificationId: Int, content: String, wasCancelled: Boolean = false) {
+    private fun showFailNotification(notificationId: Int, content: String, taskId: Long, wasCancelled: Boolean = false) {
         var text = content
         //Todo: check if we should also add errors on success
         statusObject.printErrors()
@@ -342,7 +438,7 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
             mTitle,
             text,
             notificationId,
-            mTask.id
+            taskId
         )
     }
 
@@ -421,6 +517,7 @@ class SyncWorker (private var mContext: Context, workerParams: WorkerParameters)
         val intentFilter = IntentFilter()
         intentFilter.addAction(WifiManager.SUPPLICANT_CONNECTION_CHANGE_ACTION)
         mContext.registerReceiver(connectivityChangeBroadcastReceiver, intentFilter)
+        connectivityReceiverRegistered = true
     }
 
     private val connectivityChangeBroadcastReceiver: BroadcastReceiver =

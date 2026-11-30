@@ -266,6 +266,7 @@ class EphemeralWorker (private var mContext: Context, workerParams: WorkerParame
         when (failureReason) {
             FAILURE_REASON.NO_FAILURE -> {
                 showSuccessNotification(notificationId)
+                notifyTransferCompleted()
                 return
             }
             FAILURE_REASON.CANCELLED -> {
@@ -365,6 +366,28 @@ class EphemeralWorker (private var mContext: Context, workerParams: WorkerParame
         }
 
         return true
+    }
+
+    private fun notifyTransferCompleted() {
+        val remoteItem = getRemoteitemFromParcel(REMOTE) ?: return
+        val type = try {
+            Type.valueOf(inputData.getString(EPHEMERAL_TYPE) ?: return)
+        } catch (_: Exception) {
+            return
+        }
+        val path = when (type) {
+            Type.UPLOAD -> inputData.getString(UPLOAD_TARGETPATH)
+            Type.MOVE -> inputData.getString(MOVE_TARGETPATH)
+            Type.DELETE -> {
+                val itemPath = getFileitemFromParcel(DELETE_FILE).path
+                val slash = itemPath.lastIndexOf('/')
+                if (slash > 0) itemPath.substring(0, slash) else "//${remoteItem.name}"
+            }
+            Type.DOWNLOAD -> null
+        }
+        if (path != null) {
+            sendUploadFinishedBroadcast(remoteItem.name, path)
+        }
     }
 
     private fun sendUploadFinishedBroadcast(remote: String, path: String?) {

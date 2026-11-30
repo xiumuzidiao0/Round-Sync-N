@@ -7,11 +7,15 @@
     app:layout_behavior="@string/appbar_scrolling_view_behavior">
 
     <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_margin="16dp"
-        tools:layout_editor_absoluteX="8dp"
-        tools:layout_editor_absoluteY="8dp">
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:padding="16dp"
+        android:clipToPadding="false"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_max="@dimen/max_form_content_width">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -94,6 +98,146 @@
                         android:layout_width="match_parent"
                         android:layout_height="48dp"
                         android:entries="@array/triggerIntervals" />
+
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
+
+            <androidx.cardview.widget.CardView
+                android:id="@+id/eventOptionsCard"
+                style="@style/SecondaryCardStyle"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_margin="8dp"
+                android:visibility="gone"
+                app:cardCornerRadius="@dimen/cardCornerRadius"
+                app:contentPadding="@dimen/cardPadding">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="8dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:text="@string/trigger_event_options_title"
+                        android:textAppearance="@style/TextAppearance.AppCompat.Display1"
+                        android:textSize="22sp" />
+
+                    <LinearLayout
+                        android:id="@+id/trigger_wifi_ssid_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/trigger_wifi_ssid_label"
+                            android:textStyle="bold" />
+
+                        <EditText
+                            android:id="@+id/trigger_wifi_ssid_edit"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:autofillHints=""
+                            android:hint="@string/trigger_wifi_ssid_hint"
+                            android:inputType="text"
+                            android:minHeight="48dp" />
+
+                        <Button
+                            android:id="@+id/trigger_pick_current_wifi_btn"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="@string/trigger_pick_current_wifi" />
+
+                        <TextView
+                            android:id="@+id/trigger_wifi_ssid_help"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:layout_marginBottom="8dp"
+                            android:text="@string/trigger_wifi_ssid_help" />
+                    </LinearLayout>
+
+                    <CheckBox
+                        android:id="@+id/trigger_require_charging_cb"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:minHeight="48dp"
+                        android:text="@string/trigger_require_charging_label" />
+
+                    <LinearLayout
+                        android:id="@+id/trigger_watch_path_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/trigger_watch_path_label"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <EditText
+                                android:id="@+id/trigger_watch_path_edit"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:autofillHints=""
+                                android:clickable="true"
+                                android:focusable="false"
+                                android:hint="@string/trigger_watch_path_hint"
+                                android:inputType="none"
+                                android:minHeight="48dp" />
+
+                            <Button
+                                android:id="@+id/trigger_clear_watch_path_btn"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/trigger_watch_path_reset" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/trigger_watch_path_help"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="8dp"
+                            android:text="@string/trigger_watch_path_help" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/trigger_debounce_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/trigger_debounce_label"
+                            android:textStyle="bold" />
+
+                        <Spinner
+                            android:id="@+id/trigger_debounce_spinner"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:entries="@array/triggerDebounceItems"
+                            android:minHeight="48dp" />
+                    </LinearLayout>
 
                 </LinearLayout>
             </androidx.cardview.widget.CardView>

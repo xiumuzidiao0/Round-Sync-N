@@ -11,13 +11,13 @@ import android.widget.Toast;
 
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import ca.pkay.rcloneexplorer.Database.DatabaseHandler;
 import ca.pkay.rcloneexplorer.R;
 import ca.pkay.rcloneexplorer.RecyclerViewAdapters.TasksRecyclerViewAdapter;
 import ca.pkay.rcloneexplorer.Activities.TaskActivity;
+import ca.pkay.rcloneexplorer.util.AdaptiveLayoutUtils;
 import es.dmoral.toasty.Toasty;
 import jp.wasabeef.recyclerview.animators.LandingAnimator;
 
@@ -89,7 +89,7 @@ public class TasksFragment extends Fragment {
         DatabaseHandler dbHandler = new DatabaseHandler(c);
 
         RecyclerView recyclerView =  v.findViewById(R.id.task_list);
-        recyclerView.setLayoutManager(new LinearLayoutManager(c));
+        AdaptiveLayoutUtils.setupAdaptiveGridLayout(recyclerView, 360, 2);
         recyclerView.setItemAnimator(new LandingAnimator());
 
         TasksRecyclerViewAdapter recyclerViewAdapter = new TasksRecyclerViewAdapter(dbHandler.getAllTasks(), c);

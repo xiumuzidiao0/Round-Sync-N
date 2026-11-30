@@ -17,7 +17,23 @@ import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_AD
 import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_FILTER_ID
 import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_FOLLOWUPS_FAIL
 import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_FOLLOWUPS_SUCCESS
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_OVERWRITE_MODE
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_CONFLICT_RESOLVE
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_CONFLICT_LOSER
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_TRANSFERS
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_DRY_RUN
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_BACKUP_DIR
 import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TRIGGER_ADD_TYPE
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TRIGGER_ADD_WIFI_SSID
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TRIGGER_ADD_REQUIRE_CHARGING
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TRIGGER_ADD_WATCH_PATH
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TRIGGER_ADD_DEBOUNCE_SECONDS
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_BW_LIMIT
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_LAST_RUN_BYTES
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_LAST_RUN_DURATION_MS
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_LAST_RUN_STATUS
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_LAST_RUN_TIME
+import ca.pkay.rcloneexplorer.Database.DatabaseInfo.Companion.SQL_UPDATE_TASK_ADD_LAST_RUN_TRANSFERRED
 import ca.pkay.rcloneexplorer.Items.Filter
 import ca.pkay.rcloneexplorer.Items.Task
 import ca.pkay.rcloneexplorer.Items.Trigger
@@ -37,6 +53,22 @@ class DatabaseHandler(context: Context?) :
         sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_DELETE_EXCLUDED)
         sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_FOLLOWUPS_FAIL)
         sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_FOLLOWUPS_SUCCESS)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_OVERWRITE_MODE)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_CONFLICT_RESOLVE)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_CONFLICT_LOSER)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_TRANSFERS)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_DRY_RUN)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_BACKUP_DIR)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TRIGGER_ADD_WIFI_SSID)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TRIGGER_ADD_REQUIRE_CHARGING)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TRIGGER_ADD_WATCH_PATH)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TRIGGER_ADD_DEBOUNCE_SECONDS)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_BW_LIMIT)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_LAST_RUN_TIME)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_LAST_RUN_STATUS)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_LAST_RUN_TRANSFERRED)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_LAST_RUN_BYTES)
+        sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_LAST_RUN_DURATION_MS)
     }
 
     override fun onUpgrade(sqLiteDatabase: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -58,6 +90,26 @@ class DatabaseHandler(context: Context?) :
         if (oldVersion < 6) {
             sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_FOLLOWUPS_FAIL)
             sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_FOLLOWUPS_SUCCESS)
+        }
+        if (oldVersion < 7) {
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_OVERWRITE_MODE)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_CONFLICT_RESOLVE)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_CONFLICT_LOSER)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_TRANSFERS)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_DRY_RUN)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_BACKUP_DIR)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TRIGGER_ADD_WIFI_SSID)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TRIGGER_ADD_REQUIRE_CHARGING)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TRIGGER_ADD_WATCH_PATH)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TRIGGER_ADD_DEBOUNCE_SECONDS)
+        }
+        if (oldVersion < 8) {
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_BW_LIMIT)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_LAST_RUN_TIME)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_LAST_RUN_STATUS)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_LAST_RUN_TRANSFERRED)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_LAST_RUN_BYTES)
+            sqLiteDatabase.execSQL(SQL_UPDATE_TASK_ADD_LAST_RUN_DURATION_MS)
         }
     }
 
@@ -129,6 +181,27 @@ class DatabaseHandler(context: Context?) :
         db.close()
     }
 
+    fun updateTaskRunStats(
+        taskId: Long,
+        runTimeMs: Long,
+        status: Int,
+        transferred: Int,
+        bytes: Long,
+        durationMs: Long
+    ) {
+        if (taskId <= 0L) return
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put(Task.COLUMN_NAME_LAST_RUN_TIME, runTimeMs)
+            put(Task.COLUMN_NAME_LAST_RUN_STATUS, status)
+            put(Task.COLUMN_NAME_LAST_RUN_TRANSFERRED, transferred)
+            put(Task.COLUMN_NAME_LAST_RUN_BYTES, bytes)
+            put(Task.COLUMN_NAME_LAST_RUN_DURATION_MS, durationMs)
+        }
+        db.update(Task.TABLE_NAME, values, "${Task.COLUMN_NAME_ID} = ?", arrayOf(taskId.toString()))
+        db.close()
+    }
+
     private val taskProjection: Array<String>
         get() = arrayOf(
             Task.COLUMN_NAME_ID,
@@ -143,16 +216,28 @@ class DatabaseHandler(context: Context?) :
             Task.COLUMN_NAME_FILTER_ID,
             Task.COLUMN_NAME_DELETE_EXCLUDED,
             Task.COLUMN_NAME_ONFAIL_FOLLOWUP,
-            Task.COLUMN_NAME_ONSUCCESS_FOLLOWUP
+            Task.COLUMN_NAME_ONSUCCESS_FOLLOWUP,
+            Task.COLUMN_NAME_OVERWRITE_MODE,
+            Task.COLUMN_NAME_CONFLICT_RESOLVE,
+            Task.COLUMN_NAME_CONFLICT_LOSER,
+            Task.COLUMN_NAME_TRANSFERS,
+            Task.COLUMN_NAME_DRY_RUN,
+            Task.COLUMN_NAME_BACKUP_DIR,
+            Task.COLUMN_NAME_BW_LIMIT,
+            Task.COLUMN_NAME_LAST_RUN_TIME,
+            Task.COLUMN_NAME_LAST_RUN_STATUS,
+            Task.COLUMN_NAME_LAST_RUN_TRANSFERRED,
+            Task.COLUMN_NAME_LAST_RUN_BYTES,
+            Task.COLUMN_NAME_LAST_RUN_DURATION_MS
         )
 
     private fun taskFromCursor(cursor: Cursor): Task {
         val task = Task(cursor.getLong(0))
-        task.title = cursor.getString(1)
-        task.remoteId = cursor.getString(2)
+        task.title = cursor.getString(1) ?: ""
+        task.remoteId = cursor.getString(2) ?: ""
         task.remoteType = cursor.getInt(3)
-        task.remotePath = cursor.getString(4)
-        task.localPath = cursor.getString(5)
+        task.remotePath = cursor.getString(4) ?: ""
+        task.localPath = cursor.getString(5) ?: ""
         task.direction = cursor.getInt(6)
         task.md5sum = getBoolean(cursor, 7)
         task.wifionly = getBoolean(cursor, 8)
@@ -160,6 +245,18 @@ class DatabaseHandler(context: Context?) :
         task.deleteExcluded = getBoolean(cursor, 10)
         task.onFailFollowup = cursor.getLong(11)
         task.onSuccessFollowup = cursor.getLong(12)
+        task.overwriteMode = cursor.getInt(13)
+        task.conflictResolve = cursor.getString(14)?.takeIf { it.isNotBlank() } ?: Task.CONFLICT_RESOLVE_NONE
+        task.conflictLoser = cursor.getString(15)?.takeIf { it.isNotBlank() } ?: Task.CONFLICT_LOSER_NUM
+        task.transfers = cursor.getInt(16).coerceAtLeast(Task.TASK_TRANSFERS_DEFAULT)
+        task.dryRun = getBoolean(cursor, 17)
+        task.backupDir = cursor.getString(18) ?: ""
+        task.bwLimit = cursor.getString(19) ?: ""
+        task.lastRunTime = cursor.getLong(20)
+        task.lastRunStatus = cursor.getInt(21)
+        task.lastRunTransferred = cursor.getInt(22)
+        task.lastRunBytes = cursor.getLong(23)
+        task.lastRunDurationMs = cursor.getLong(24)
         return task
     }
 
@@ -192,6 +289,18 @@ class DatabaseHandler(context: Context?) :
         values.put(Task.COLUMN_NAME_DELETE_EXCLUDED, task.deleteExcluded)
         values.put(Task.COLUMN_NAME_ONFAIL_FOLLOWUP, task.onFailFollowup)
         values.put(Task.COLUMN_NAME_ONSUCCESS_FOLLOWUP, task.onSuccessFollowup)
+        values.put(Task.COLUMN_NAME_OVERWRITE_MODE, task.overwriteMode)
+        values.put(Task.COLUMN_NAME_CONFLICT_RESOLVE, task.conflictResolve)
+        values.put(Task.COLUMN_NAME_CONFLICT_LOSER, task.conflictLoser)
+        values.put(Task.COLUMN_NAME_TRANSFERS, task.transfers.coerceAtLeast(Task.TASK_TRANSFERS_DEFAULT))
+        values.put(Task.COLUMN_NAME_DRY_RUN, task.dryRun)
+        values.put(Task.COLUMN_NAME_BACKUP_DIR, task.backupDir)
+        values.put(Task.COLUMN_NAME_BW_LIMIT, task.bwLimit)
+        values.put(Task.COLUMN_NAME_LAST_RUN_TIME, task.lastRunTime)
+        values.put(Task.COLUMN_NAME_LAST_RUN_STATUS, task.lastRunStatus)
+        values.put(Task.COLUMN_NAME_LAST_RUN_TRANSFERRED, task.lastRunTransferred)
+        values.put(Task.COLUMN_NAME_LAST_RUN_BYTES, task.lastRunBytes)
+        values.put(Task.COLUMN_NAME_LAST_RUN_DURATION_MS, task.lastRunDurationMs)
         return values
     }
 
@@ -282,15 +391,16 @@ class DatabaseHandler(context: Context?) :
 
     private fun getTriggerContentValues(t: Trigger): ContentValues {
         val values = ContentValues()
-        if(t.id != Trigger.TRIGGER_ID_DOESNTEXIST) {
-            values.put(Trigger.COLUMN_NAME_ID, t.id)
-        }
         values.put(Trigger.COLUMN_NAME_TITLE, t.title)
         values.put(Trigger.COLUMN_NAME_ENABLED, t.isEnabled)
         values.put(Trigger.COLUMN_NAME_TIME, t.time)
         values.put(Trigger.COLUMN_NAME_WEEKDAY, t.getWeekdays())
         values.put(Trigger.COLUMN_NAME_TARGET, t.triggerTarget)
         values.put(Trigger.COLUMN_NAME_TYPE, t.type)
+        values.put(Trigger.COLUMN_NAME_WIFI_SSID, t.wifiSsid)
+        values.put(Trigger.COLUMN_NAME_REQUIRE_CHARGING, t.requireCharging)
+        values.put(Trigger.COLUMN_NAME_WATCH_PATH, t.watchPath)
+        values.put(Trigger.COLUMN_NAME_DEBOUNCE_SECONDS, t.debounceSeconds)
         return values
     }
 
@@ -302,18 +412,27 @@ class DatabaseHandler(context: Context?) :
                 Trigger.COLUMN_NAME_TIME,
                 Trigger.COLUMN_NAME_WEEKDAY,
                 Trigger.COLUMN_NAME_TARGET,
-                Trigger.COLUMN_NAME_TYPE
+                Trigger.COLUMN_NAME_TYPE,
+                Trigger.COLUMN_NAME_WIFI_SSID,
+                Trigger.COLUMN_NAME_REQUIRE_CHARGING,
+                Trigger.COLUMN_NAME_WATCH_PATH,
+                Trigger.COLUMN_NAME_DEBOUNCE_SECONDS
         )
 
     private fun triggerFromCursor(cursor: Cursor): Trigger {
         val trigger = Trigger(cursor.getLong(0))
-        trigger.title = cursor.getString(1)
+        trigger.title = cursor.getString(1) ?: ""
         trigger.isEnabled = cursor.getInt(2) == 1
         trigger.time = cursor.getInt(3)
         val weekdays = cursor.getInt(4)
         trigger.setWeekdays(weekdays.toByte())
         trigger.triggerTarget = cursor.getLong(5)
         trigger.type = cursor.getInt(6)
+        trigger.wifiSsid = cursor.getString(7) ?: ""
+        trigger.requireCharging = cursor.getInt(8) == 1
+        trigger.watchPath = cursor.getString(9) ?: ""
+        val debounce = cursor.getInt(10)
+        trigger.debounceSeconds = if (debounce > 0) debounce else Trigger.DEFAULT_DEBOUNCE_SECONDS
         return trigger
     }
 

@@ -15,6 +15,15 @@ data class Trigger(var id: Long) {
     var time = 0 //in seconds since 00:00
     @JsonNames("target", "whatToTrigger") var triggerTarget = 0L
     var type = TRIGGER_TYPE_SCHEDULE
+    var wifiSsid = ""
+    var requireCharging = false
+    var watchPath = ""
+    var debounceSeconds = DEFAULT_DEBOUNCE_SECONDS
+
+
+    fun isEventTrigger(): Boolean {
+        return type == TRIGGER_TYPE_CHARGING || type == TRIGGER_TYPE_WIFI_SSID || type == TRIGGER_TYPE_FILE_CHANGE
+    }
 
 
     /**
@@ -66,8 +75,12 @@ data class Trigger(var id: Long) {
         return String.format("%8s", Integer.toBinaryString(i.toInt() and 0xFF)).replace(' ', '0')
     }
 
+    fun toJsonString(): String {
+        return jsonCodec.encodeToString(this)
+    }
+
     fun asJSON(): JSONObject {
-        return JSONObject(Json.encodeToString(this))
+        return JSONObject(toJsonString())
     }
 
 
@@ -80,9 +93,19 @@ data class Trigger(var id: Long) {
         const val COLUMN_NAME_ENABLED = "trigger_enabled"
         const val COLUMN_NAME_TARGET = "trigger_target"
         const val COLUMN_NAME_TYPE = "trigger_type"
+        const val COLUMN_NAME_WIFI_SSID = "trigger_wifi_ssid"
+        const val COLUMN_NAME_REQUIRE_CHARGING = "trigger_require_charging"
+        const val COLUMN_NAME_WATCH_PATH = "trigger_watch_path"
+        const val COLUMN_NAME_DEBOUNCE_SECONDS = "trigger_debounce_seconds"
 
         const val TRIGGER_TYPE_SCHEDULE = 0
         const val TRIGGER_TYPE_INTERVAL = 1
+        const val TRIGGER_TYPE_CHARGING = 2
+        const val TRIGGER_TYPE_WIFI_SSID = 3
+        const val TRIGGER_TYPE_FILE_CHANGE = 4
+
+        const val DEFAULT_DEBOUNCE_SECONDS = 30
+        val DEBOUNCE_PRESETS = intArrayOf(10, 30, 60, 300)
 
         const val TRIGGER_ID_DOESNTEXIST = -1L
 
@@ -94,8 +117,14 @@ data class Trigger(var id: Long) {
         const val TRIGGER_DAY_SAT = 5
         const val TRIGGER_DAY_SUN = 6
 
+        private val jsonCodec = Json {
+            ignoreUnknownKeys = true
+            coerceInputValues = true
+            encodeDefaults = true
+        }
+
         fun fromString(json: String): Trigger {
-            return Json.decodeFromString(json)
+            return jsonCodec.decodeFromString(json)
         }
 
     }

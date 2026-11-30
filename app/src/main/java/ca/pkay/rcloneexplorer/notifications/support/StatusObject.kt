@@ -19,6 +19,8 @@ class StatusObject(var mContext: Context){
 
     var estimatedAverageSpeed = 0L
     var lastItemAverageSpeed = 0L
+    var dryRunActionCount = 0
+    val dryRunPreviewLines = ArrayList<String>()
 
     fun getSpeed(): String {
         return Formatter.formatFileSize(mContext, mStats.optLong("speed", 0)) + "/s"
@@ -45,6 +47,14 @@ class StatusObject(var mContext: Context){
 
     fun getTotalSize(): String {
         return Formatter.formatFileSize(mContext, mStats.optLong("totalBytes", 0))
+    }
+
+    fun getBytesTransferred(): Long {
+        return mStats.optLong("bytes", 0L)
+    }
+
+    fun getTotalBytes(): Long {
+        return mStats.optLong("totalBytes", 0L)
     }
 
     fun getPercentage(): Double {
@@ -78,7 +88,18 @@ class StatusObject(var mContext: Context){
     }
 
     fun parseLoglineToStatusObject(logLine: JSONObject) {
-        if(logLine.getString("level") == "error") {
+        val msg = logLine.optString("msg", "")
+        val obj = logLine.optString("object", "")
+        val isDryRunAction = logLine.has("skipped") ||
+            (obj.isNotEmpty() && msg.contains("--dry-run", ignoreCase = true))
+        if (isDryRunAction) {
+            dryRunActionCount++
+            if (dryRunPreviewLines.size < 10) {
+                dryRunPreviewLines.add(if (obj.isNotEmpty()) "$obj: $msg" else msg)
+            }
+        }
+
+        if(logLine.optString("level") == "error") {
             clearObject()
             mLogline = logLine
 

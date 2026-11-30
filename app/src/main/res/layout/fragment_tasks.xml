@@ -72,6 +72,8 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
+            android:paddingStart="@dimen/content_horizontal_padding"
+            android:paddingEnd="@dimen/content_horizontal_padding"
             android:paddingBottom="88dp"
             tools:listitem="@layout/fragment_tasks_item">
 
@@ -79,10 +81,10 @@
 
         <com.google.android.material.floatingactionbutton.FloatingActionButton
             android:id="@+id/newTask"
-            android:layout_width="358dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="@dimen/activity_vertical_margin"
-            android:layout_marginBottom="@dimen/activity_horizontal_margin"
+            android:layout_marginEnd="@dimen/fab_margin"
+            android:layout_marginBottom="@dimen/fab_margin"
             android:clickable="true"
             android:contentDescription="@string/add_task"
             android:focusable="true"

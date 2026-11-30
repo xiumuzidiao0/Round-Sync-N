@@ -49,17 +49,36 @@ public class TriggerService extends Service {
 
     public void queueTrigger(){
         for(Trigger t : dbHandler.getAllTrigger()){
-            queueSingleTrigger(t);
+            if (t.getType() == Trigger.TRIGGER_TYPE_SCHEDULE) {
+                queueSingleScheduleTrigger(t);
+            } else if (t.getType() == Trigger.TRIGGER_TYPE_INTERVAL) {
+                queueSingleIntervalTrigger(t);
+            }
         }
+        EventTriggerCoordinator.syncEventTriggers(context);
     }
 
     public void queueSingleTrigger(Trigger trigger){
-        if(trigger.getType() == Trigger.TRIGGER_TYPE_SCHEDULE) {
-            queueSingleScheduleTrigger(trigger);
-        } else {
-            queueSingleIntervalTrigger(trigger);
-        }
+        rearmAlarmTrigger(trigger);
+        EventTriggerCoordinator.syncEventTriggers(context);
+    }
 
+    private void rearmAlarmTrigger(Trigger trigger) {
+        if (trigger.getType() == Trigger.TRIGGER_TYPE_SCHEDULE) {
+            if (trigger.isEnabled()) {
+                queueSingleScheduleTrigger(trigger);
+            } else {
+                cancelAlarmOnly(trigger.getId());
+            }
+        } else if (trigger.getType() == Trigger.TRIGGER_TYPE_INTERVAL) {
+            if (trigger.isEnabled()) {
+                queueSingleIntervalTrigger(trigger);
+            } else {
+                cancelAlarmOnly(trigger.getId());
+            }
+        } else {
+            cancelAlarmOnly(trigger.getId());
+        }
     }
 
     @SuppressLint("ScheduleExactAlarm") // this is caught by the PermissionManager itself
@@ -132,8 +151,15 @@ public class TriggerService extends Service {
     }
 
     public void cancelTrigger(long triggerID){
+        cancelAlarmOnly(triggerID);
+        EventTriggerCoordinator.syncEventTriggers(context);
+    }
+
+    private void cancelAlarmOnly(long triggerID) {
         AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        am.cancel(getIntent(triggerID));
+        if (am != null) {
+            am.cancel(getIntent(triggerID));
+        }
     }
 
     private void startTask(Trigger trigger){
@@ -185,7 +211,7 @@ public class TriggerService extends Service {
         }
 
         startTask(t);
-        queueSingleTrigger(t);
+        rearmAlarmTrigger(t);
         stopForeground(true);
         return Service.START_NOT_STICKY;
     }

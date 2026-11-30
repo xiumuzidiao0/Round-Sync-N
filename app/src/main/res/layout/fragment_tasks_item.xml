@@ -33,12 +33,16 @@
 
             <TextView
                 android:id="@+id/taskName"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="24dp"
                 android:layout_marginTop="16dp"
+                android:layout_marginEnd="12dp"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif"
+                android:maxLines="1"
                 android:textSize="16sp"
+                app:layout_constraintEnd_toStartOf="@+id/task_sync_direction"
                 app:layout_constraintStart_toEndOf="@+id/taskIcon"
                 app:layout_constraintTop_toTopOf="parent"
                 tools:text="Google Drive" />
@@ -56,11 +60,31 @@
                 android:id="@+id/toLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="24dp"
+                android:layout_marginBottom="8dp"
                 android:text="@string/task_item_label_to"
-                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintBottom_toTopOf="@+id/task_last_run_stats"
                 app:layout_constraintStart_toStartOf="@+id/fromLabel"
-                app:layout_constraintTop_toBottomOf="@+id/fromLabel" />
+                app:layout_constraintTop_toBottomOf="@+id/fromLabel"
+                app:layout_goneMarginBottom="24dp" />
+
+            <TextView
+                android:id="@+id/task_last_run_stats"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:layout_marginEnd="12dp"
+                android:layout_marginBottom="14dp"
+                android:alpha="0.78"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textSize="11sp"
+                android:visibility="gone"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toStartOf="@+id/file_options"
+                app:layout_constraintStart_toStartOf="@+id/fromLabel"
+                app:layout_constraintTop_toBottomOf="@+id/toLabel"
+                tools:text="11-30 07:10 · 成功 · 12 文件 / 24.5 MB · 8s"
+                tools:visibility="visible" />
 
             <ImageButton
                 android:id="@+id/file_options"
@@ -118,8 +142,10 @@
 
                     <TextView
                         android:id="@+id/fromPath"
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="middle"
                         android:singleLine="true"
                         android:text="fromPath"
                         tools:ignore="HardcodedText" />
@@ -146,8 +172,10 @@
 
                     <TextView
                         android:id="@+id/toPath"
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="middle"
                         android:singleLine="true"
                         android:text="toPath"
                         tools:ignore="HardcodedText" />

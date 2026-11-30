@@ -3,6 +3,7 @@ package ca.pkay.rcloneexplorer.workmanager
 import android.content.Context
 import android.util.Log
 import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkRequest
@@ -21,15 +22,23 @@ class SyncManager(private var mContext: Context) {
         queue(task.id)
     }
 
-    fun queue(taskID: Long) {
+    @JvmOverloads
+    fun queue(taskID: Long, forceDryRun: Boolean = false, forceResync: Boolean = false) {
         val uploadWorkRequest = OneTimeWorkRequestBuilder<SyncWorker>()
 
         val data = Data.Builder()
         data.putLong(SyncWorker.TASK_ID, taskID)
+        data.putBoolean(SyncWorker.TASK_FORCE_DRY_RUN, forceDryRun)
+        data.putBoolean(SyncWorker.TASK_FORCE_RESYNC, forceResync)
 
         uploadWorkRequest.setInputData(data.build())
         uploadWorkRequest.addTag(taskID.toString())
-        work(uploadWorkRequest.build())
+        val uniqueName = if (forceDryRun) "sync_task_dryrun_$taskID" else "sync_task_$taskID"
+        WorkManager.getInstance(mContext).enqueueUniqueWork(
+            uniqueName,
+            ExistingWorkPolicy.KEEP,
+            uploadWorkRequest.build()
+        )
     }
 
     fun queueEphemeral(task: Task) {
