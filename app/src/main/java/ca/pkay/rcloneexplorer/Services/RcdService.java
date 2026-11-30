@@ -25,7 +25,6 @@ import java.util.concurrent.TimeUnit;
 import ca.pkay.rcloneexplorer.R;
 import ca.pkay.rcloneexplorer.RcloneRcd;
 import ca.pkay.rcloneexplorer.util.FLog;
-import ca.pkay.rcloneexplorer.util.FlagsUtil;
 import ca.pkay.rcloneexplorer.util.NotificationUtils;
 
 
@@ -78,12 +77,8 @@ public class RcdService extends Service implements RcloneRcd.JobsUpdateHandler {
             showNotification();
             shutdown = false;
         }
-        int flags = 0;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            flags = PendingIntent.FLAG_IMMUTABLE;
-        }
         Intent foregroundIntent = new Intent(this, RcdService.class);
-        PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, foregroundIntent, flags);
+        PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, foregroundIntent, PendingIntent.FLAG_IMMUTABLE);
 
         // build job statistics
         long running = 0;
@@ -177,7 +172,7 @@ public class RcdService extends Service implements RcloneRcd.JobsUpdateHandler {
     private void showNotification() {
         Intent foregroundIntent = new Intent(this, RcdService.class);
         foregroundIntent.setAction(ACTION_START_FOREGROUND);
-        PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, foregroundIntent, FlagsUtil.Companion.getFlagImmutable());
+        PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, foregroundIntent, PendingIntent.FLAG_IMMUTABLE);
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_rclone_logo)
@@ -292,11 +287,7 @@ public class RcdService extends Service implements RcloneRcd.JobsUpdateHandler {
     private PendingIntent stopServiceIntent() {
         Intent cancelIntent = new Intent(this, RcdServiceAction.class);
         cancelIntent.setAction(RcdServiceAction.ACTION_STOP_ALL);
-        int flags = 0;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            flags = PendingIntent.FLAG_IMMUTABLE;
-        }
-        return PendingIntent.getBroadcast(this, 0, cancelIntent, flags);
+        return PendingIntent.getBroadcast(this, 0, cancelIntent, PendingIntent.FLAG_IMMUTABLE);
     }
 
     public boolean waitOnline(long timeout) {

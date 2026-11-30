@@ -6,87 +6,56 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import ca.pkay.rcloneexplorer.BroadcastReceivers.ClearReportBroadcastReciever
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.util.NotificationUtils
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-
-
-val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "notifications")
 
 class ReportNotifications(var mContext: Context) {
 
+    private val prefs = mContext.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
     companion object {
         const val CHANNEL_REPORT_ID = "ca.pkay.rcexplorer.sync_report"
+
+        private const val PREFS_NAME = "notifications_report"
 
         private const val NOTIFICATION_ID_SUCESS_REPORT = 90
         private const val NOTIFICATION_ID_FAIL_REPORT = 91
 
         const val REPORT_SUCCESS_DELETE_INTENT = "REPORT_SUCCESS_DELETE_INTENT"
-        const val REPORT_FAIL_DELETE_INTENT = "REPORT_SUCCESS_DELETE_INTENT"
+        const val REPORT_FAIL_DELETE_INTENT = "REPORT_FAIL_DELETE_INTENT"
 
-        val NOTIFICATION_CACHE_SUCCESS_PREFERENCE = stringPreferencesKey("NOTIFICATION_CACHE_SUCCESS")
-        val NOTIFICATION_CACHE_FAIL_PREFERENCE = stringPreferencesKey("NOTIFICATION_CACHE_FAIL")
-        val NOTIFICATION_LAST_SUCCESS_ID_PREFERENCE = intPreferencesKey("NOTIFICATION_LAST_SUCCESS_ID")
-        val NOTIFICATION_LAST_FAIL_ID_PREFERENCE = intPreferencesKey("NOTIFICATION_LAST_FAIL_ID")
+        private const val KEY_CACHE_SUCCESS = "NOTIFICATION_CACHE_SUCCESS"
+        private const val KEY_CACHE_FAIL = "NOTIFICATION_CACHE_FAIL"
+        private const val KEY_LAST_SUCCESS_ID = "NOTIFICATION_LAST_SUCCESS_ID"
+        private const val KEY_LAST_FAIL_ID = "NOTIFICATION_LAST_FAIL_ID"
     }
 
     fun lastSuccededNotification(id: Int) {
-        runBlocking {
-            mContext.dataStore.edit { settings ->
-                settings[NOTIFICATION_LAST_SUCCESS_ID_PREFERENCE] =  id
-            }
-        }
+        prefs.edit().putInt(KEY_LAST_SUCCESS_ID, id).apply()
     }
 
     fun cancelLastSuccededNotification() {
-        val prefMap = runBlocking { mContext.dataStore.data.first().asMap() }
-        val notificationManager = NotificationManagerCompat.from(mContext)
-        notificationManager.cancel((prefMap[NOTIFICATION_LAST_SUCCESS_ID_PREFERENCE] ?: 0) as Int)
+        val lastId = prefs.getInt(KEY_LAST_SUCCESS_ID, 0)
+        NotificationManagerCompat.from(mContext).cancel(lastId)
     }
 
     fun addToSuccessReport(title: String, line: String) {
-        val content = "$title: $line\n"
-        val prefMap = runBlocking { mContext.dataStore.data.first().asMap() }
-        runBlocking {
-            mContext.dataStore.edit { settings ->
-                val currentCounterValue: String = (prefMap[NOTIFICATION_CACHE_SUCCESS_PREFERENCE] ?: "") as String
-                if(currentCounterValue.isEmpty()) {
-                    settings[NOTIFICATION_CACHE_SUCCESS_PREFERENCE] = currentCounterValue + content
-                } else {
-                    settings[NOTIFICATION_CACHE_SUCCESS_PREFERENCE] =  content + currentCounterValue
-                }
-            }
-        }
+        prependReportEntry(KEY_CACHE_SUCCESS, title, line)
     }
 
     fun showSuccessReport(title: String, line: String) {
-        val content = "$title: $line\n"
-
-        val prefMap = runBlocking { mContext.dataStore.data.first().asMap() }
-        runBlocking {
-            mContext.dataStore.edit { settings ->
-                val currentCounterValue: String = (prefMap[NOTIFICATION_CACHE_SUCCESS_PREFERENCE] ?: "") as String
-                if(currentCounterValue.isEmpty()) {
-                    settings[NOTIFICATION_CACHE_SUCCESS_PREFERENCE] = currentCounterValue + content
-                } else {
-                    settings[NOTIFICATION_CACHE_SUCCESS_PREFERENCE] =  content + currentCounterValue
-                }
-            }
-        }
-        val notificationContent: String = content + prefMap[NOTIFICATION_CACHE_SUCCESS_PREFERENCE].toString()
+        val notificationContent = prependReportEntry(KEY_CACHE_SUCCESS, title, line)
 
         val builder = NotificationCompat.Builder(mContext, CHANNEL_REPORT_ID)
             .setSmallIcon(R.drawable.ic_twotone_cloud_done_24)
             .setContentTitle(mContext.getString(R.string.operation_report_success_title))
-            .setContentText(mContext.getString(R.string.operation_report_success_short_content, notificationContent.lines().size-1))
+            .setContentText(
+                mContext.getString(
+                    R.string.operation_report_success_short_content,
+                    countEntries(notificationContent)
+                )
+            )
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
                     notificationContent
@@ -100,48 +69,31 @@ class ReportNotifications(var mContext: Context) {
         NotificationUtils.createNotification(mContext, NOTIFICATION_ID_SUCESS_REPORT, builder.build())
     }
 
-
-
     fun lastFailedNotification(id: Int) {
-        val prefMap = runBlocking { mContext.dataStore.data.first().asMap() }
-        runBlocking {
-            mContext.dataStore.edit { settings ->
-                settings[NOTIFICATION_LAST_FAIL_ID_PREFERENCE] =  id
-            }
-        }
+        prefs.edit().putInt(KEY_LAST_FAIL_ID, id).apply()
     }
 
     fun cancelLastFailedNotification() {
-        val prefMap = runBlocking { mContext.dataStore.data.first().asMap() }
-        val notificationManager = NotificationManagerCompat.from(mContext)
-        notificationManager.cancel((prefMap[NOTIFICATION_LAST_FAIL_ID_PREFERENCE] ?: 0) as Int)
+        val lastId = prefs.getInt(KEY_LAST_FAIL_ID, 0)
+        NotificationManagerCompat.from(mContext).cancel(lastId)
     }
 
     fun addToFailureReport(title: String, line: String) {
-        val content = "$title: $line\n"
-        val prefMap = runBlocking { mContext.dataStore.data.first().asMap() }
-        runBlocking {
-            mContext.dataStore.edit { settings ->
-                val currentCounterValue: String = (prefMap[NOTIFICATION_CACHE_FAIL_PREFERENCE] ?: "") as String
-                if(currentCounterValue.isEmpty()) {
-                    settings[NOTIFICATION_CACHE_FAIL_PREFERENCE] = currentCounterValue + content
-                } else {
-                    settings[NOTIFICATION_CACHE_FAIL_PREFERENCE] =  content + currentCounterValue
-                }
-            }
-        }
+        prependReportEntry(KEY_CACHE_FAIL, title, line)
     }
 
     fun showFailReport(title: String, line: String) {
-        addToFailureReport(title, line)
-
-        val prefMap = runBlocking { mContext.dataStore.data.first().asMap() }
-        val notificationContent: String = prefMap[NOTIFICATION_CACHE_FAIL_PREFERENCE].toString()
+        val notificationContent = prependReportEntry(KEY_CACHE_FAIL, title, line)
 
         val builder = NotificationCompat.Builder(mContext, CHANNEL_REPORT_ID)
             .setSmallIcon(R.drawable.ic_twotone_cloud_error_24)
             .setContentTitle(mContext.getString(R.string.operation_report_fail_title))
-            .setContentText(mContext.getString(R.string.operation_report_fail_short_content, notificationContent.lines().size-1))
+            .setContentText(
+                mContext.getString(
+                    R.string.operation_report_fail_short_content,
+                    countEntries(notificationContent)
+                )
+            )
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
                     notificationContent
@@ -155,27 +107,55 @@ class ReportNotifications(var mContext: Context) {
         NotificationUtils.createNotification(mContext, NOTIFICATION_ID_FAIL_REPORT, builder.build())
     }
 
+    fun clearSuccessReport() {
+        synchronized(Companion) {
+            prefs.edit().remove(KEY_CACHE_SUCCESS).apply()
+        }
+    }
+
+    fun clearFailureReport() {
+        synchronized(Companion) {
+            prefs.edit().remove(KEY_CACHE_FAIL).apply()
+        }
+    }
 
     private fun createDeleteIntent(action: String): PendingIntent? {
         val intent = Intent(mContext, ClearReportBroadcastReciever::class.java)
         intent.action = action
+        val requestCode = if (action == REPORT_SUCCESS_DELETE_INTENT) {
+            NOTIFICATION_ID_SUCESS_REPORT
+        } else {
+            NOTIFICATION_ID_FAIL_REPORT
+        }
         return PendingIntent.getBroadcast(
             mContext,
-            0,
+            requestCode,
             intent,
             PendingIntent.FLAG_ONE_SHOT or FLAG_IMMUTABLE
         )
     }
 
     fun getFailures(): Int {
-        val prefMap = runBlocking { mContext.dataStore.data.first().asMap() }
-        val notificationContent = prefMap[NOTIFICATION_CACHE_FAIL_PREFERENCE].toString()
-        return notificationContent.lines().size
+        val notificationContent = prefs.getString(KEY_CACHE_FAIL, "") ?: ""
+        return countEntries(notificationContent)
     }
 
     fun getSucesses(): Int {
-        val prefMap = runBlocking { mContext.dataStore.data.first().asMap() }
-        val notificationContent = prefMap[NOTIFICATION_CACHE_SUCCESS_PREFERENCE].toString()
-        return notificationContent.lines().size
+        val notificationContent = prefs.getString(KEY_CACHE_SUCCESS, "") ?: ""
+        return countEntries(notificationContent)
+    }
+
+    private fun prependReportEntry(key: String, title: String, line: String): String {
+        val content = "$title: $line\n"
+        synchronized(Companion) {
+            val current = prefs.getString(key, "") ?: ""
+            val updated = if (current.isEmpty()) content else content + current
+            prefs.edit().putString(key, updated).apply()
+            return updated
+        }
+    }
+
+    private fun countEntries(content: String): Int {
+        return if (content.isEmpty()) 0 else content.trimEnd('\n').lines().size
     }
 }

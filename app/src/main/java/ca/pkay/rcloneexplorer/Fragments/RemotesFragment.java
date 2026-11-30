@@ -3,12 +3,10 @@ package ca.pkay.rcloneexplorer.Fragments;
 import static ca.pkay.rcloneexplorer.RemoteConfig.RemoteConfig.CONFIG_EDIT_CODE;
 import static ca.pkay.rcloneexplorer.RemoteConfig.RemoteConfig.CONFIG_EDIT_TARGET;
 
-import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
-import android.os.AsyncTask;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -28,7 +26,6 @@ import androidx.appcompat.widget.PopupMenu;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.preference.PreferenceManager;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.leinardi.android.speeddial.SpeedDialView;
@@ -47,7 +44,10 @@ import ca.pkay.rcloneexplorer.R;
 import ca.pkay.rcloneexplorer.Rclone;
 import ca.pkay.rcloneexplorer.RecyclerViewAdapters.RemotesRecyclerViewAdapter;
 import ca.pkay.rcloneexplorer.RemoteConfig.RemoteConfig;
+import ca.pkay.rcloneexplorer.RemoteConfig.SmbConfigUtils;
 import ca.pkay.rcloneexplorer.util.ActivityHelper;
+import ca.pkay.rcloneexplorer.util.AdaptiveLayoutUtils;
+import ca.pkay.rcloneexplorer.util.AppExecutors;
 import jp.wasabeef.recyclerview.animators.LandingAnimator;
 
 public class RemotesFragment extends Fragment implements RemotesRecyclerViewAdapter.OnRemoteOptionsClick {
@@ -113,7 +113,7 @@ public class RemotesFragment extends Fragment implements RemotesRecyclerViewAdap
         final Context context = view.getContext();
         RecyclerView recyclerView =  view.findViewById(R.id.remotes_list);
         recyclerView.setItemAnimator(new LandingAnimator());
-        recyclerView.setLayoutManager(new LinearLayoutManager(context));
+        AdaptiveLayoutUtils.setupAdaptiveGridLayout(recyclerView, 300, 3);
         recyclerViewAdapter = new RemotesRecyclerViewAdapter(remotes, remoteClickListener, this);
         recyclerView.setAdapter(recyclerViewAdapter);
 
@@ -515,62 +515,54 @@ public class RemotesFragment extends Fragment implements RemotesRecyclerViewAdap
         builder.setTitle(R.string.delete_remote_title);
         builder.setMessage(remoteItem.getDisplayName());
         builder.setNegativeButton(R.string.cancel, null);
-        builder.setPositiveButton(R.string.delete, (dialog, which) -> new DeleteRemote(context, remoteItem).execute());
+        builder.setPositiveButton(R.string.delete, (dialog, which) -> deleteRemoteAsync(remoteItem));
         builder.show();
     }
 
-    @SuppressLint("StaticFieldLeak")
-    private class DeleteRemote extends AsyncTask<Void, Void, Void> {
-
-        private final RemoteItem remoteItem;
-        private final Context context;
-
-        public DeleteRemote(Context context, RemoteItem remoteItem) {
-            this.remoteItem = remoteItem;
-            this.context = context.getApplicationContext();
-        }
-
-        @Override
-        protected Void doInBackground(Void... voids) {
+    private void deleteRemoteAsync(RemoteItem remoteItem) {
+        Context appContext = context.getApplicationContext();
+        AppExecutors.io().execute(() -> {
             rclone.deleteRemote(remoteItem.getName());
-            return null;
-        }
+            AppExecutors.runOnMain(() -> {
+                SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(appContext);
+                SharedPreferences.Editor editor = sharedPreferences.edit();
 
-        @Override
-        protected void onPostExecute(Void aVoid) {
-            super.onPostExecute(aVoid);
-            SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context);
-            SharedPreferences.Editor editor = sharedPreferences.edit();
+                Set<String> pinnedRemotes = new HashSet<>(sharedPreferences.getStringSet(
+                        appContext.getString(R.string.shared_preferences_pinned_remotes), new HashSet<>()));
+                if (pinnedRemotes.remove(remoteItem.getName())) {
+                    editor.putStringSet(appContext.getString(R.string.shared_preferences_pinned_remotes), pinnedRemotes);
+                }
 
-            Set<String> pinnedRemotes = sharedPreferences.getStringSet(context.getString(R.string.shared_preferences_pinned_remotes), new HashSet<>());
-            if (pinnedRemotes.contains(remoteItem.getName())) {
-                pinnedRemotes.remove(remoteItem.getName());
-                editor.putStringSet(context.getString(R.string.shared_preferences_pinned_remotes), new HashSet<>(pinnedRemotes));
+                Set<String> hiddenRemotes = new HashSet<>(sharedPreferences.getStringSet(
+                        appContext.getString(R.string.shared_preferences_hidden_remotes), new HashSet<>()));
+                if (hiddenRemotes.remove(remoteItem.getName())) {
+                    editor.putStringSet(appContext.getString(R.string.shared_preferences_hidden_remotes), hiddenRemotes);
+                }
+
+                SmbConfigUtils.removeDefaultShare(appContext, remoteItem.getName());
+                AppShortcutsHelper.removeAppShortcut(appContext, remoteItem.getName());
+
+                Set<String> drawerPinnedRemote = new HashSet<>(sharedPreferences.getStringSet(
+                        appContext.getString(R.string.shared_preferences_drawer_pinned_remotes), new HashSet<>()));
+                boolean drawerRemoved = drawerPinnedRemote.remove(remoteItem.getName());
+                if (drawerRemoved) {
+                    editor.putStringSet(appContext.getString(R.string.shared_preferences_drawer_pinned_remotes), drawerPinnedRemote);
+                }
                 editor.apply();
-            }
 
-            Set<String> hiddenRemotes = sharedPreferences.getStringSet(context.getString(R.string.shared_preferences_hidden_remotes), new HashSet<>());
-            if (hiddenRemotes.contains(remoteItem.getName())) {
-                hiddenRemotes.remove(remoteItem.getName());
-                editor.putStringSet(context.getString(R.string.shared_preferences_hidden_remotes), new HashSet<>(hiddenRemotes));
-                editor.apply();
-            }
+                if (!isAdded()) {
+                    return;
+                }
+                if (drawerRemoved && pinToDrawerListener != null) {
+                    pinToDrawerListener.removeRemoteFromNavDrawer();
+                }
 
-            AppShortcutsHelper.removeAppShortcut(context, remoteItem.getName());
+                recyclerViewAdapter.removeItem(remoteItem);
 
-            Set<String> drawerPinnedRemote = sharedPreferences.getStringSet(context.getString(R.string.shared_preferences_drawer_pinned_remotes), new HashSet<>());
-            if (drawerPinnedRemote.contains(remoteItem.getName())) {
-                drawerPinnedRemote.remove(remoteItem.getName());
-                editor.putStringSet(context.getString(R.string.shared_preferences_drawer_pinned_remotes), new HashSet<>(pinnedRemotes));
-                editor.apply();
-                pinToDrawerListener.removeRemoteFromNavDrawer();
-            }
-            
-            recyclerViewAdapter.removeItem(remoteItem);
-
-            if (rclone.getRemotes().isEmpty()) {
-                refreshFragment();
-            }
-        }
+                if (rclone.getRemotes().isEmpty()) {
+                    refreshFragment();
+                }
+            });
+        });
     }
 }

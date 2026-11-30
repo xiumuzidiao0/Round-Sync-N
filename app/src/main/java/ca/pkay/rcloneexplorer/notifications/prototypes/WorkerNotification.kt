@@ -18,7 +18,6 @@ import ca.pkay.rcloneexplorer.util.NotificationUtils
 import ca.pkay.rcloneexplorer.workmanager.SyncWorker
 import ca.pkay.rcloneexplorer.workmanager.SyncWorker.Companion.EXTRA_TASK_ID
 import de.felixnuesse.extract.extensions.tag
-import de.felixnuesse.extract.notifications.DiscardChannels
 import java.util.UUID
 
 abstract class WorkerNotification(var mContext: Context) {
@@ -70,7 +69,6 @@ abstract class WorkerNotification(var mContext: Context) {
 
 
     fun generateChannels() {
-        DiscardChannels.discard(mContext)
         GenericSyncNotification(mContext).setNotificationChannel(
                 CHANNEL_ID,
                 channel_ongoing_title,

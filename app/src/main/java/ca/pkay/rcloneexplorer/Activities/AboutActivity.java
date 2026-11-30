@@ -2,7 +2,6 @@ package ca.pkay.rcloneexplorer.Activities;
 
 import static ca.pkay.rcloneexplorer.util.ActivityHelper.tryStartActivity;
 
-import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -15,18 +14,12 @@ import androidx.appcompat.widget.Toolbar;
 import ca.pkay.rcloneexplorer.BuildConfig;
 import ca.pkay.rcloneexplorer.R;
 import ca.pkay.rcloneexplorer.Rclone;
-import ca.pkay.rcloneexplorer.RuntimeConfiguration;
 import ca.pkay.rcloneexplorer.util.ActivityHelper;
 
 
 public class AboutActivity extends AppCompatActivity {
 
     private static final String TAG = "AboutActivity";
-
-    @Override
-    protected void attachBaseContext(Context newBase) {
-        super.attachBaseContext(RuntimeConfiguration.attach(this, newBase));
-    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

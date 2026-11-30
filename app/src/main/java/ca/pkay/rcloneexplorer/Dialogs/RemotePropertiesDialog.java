@@ -4,7 +4,6 @@ import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.DialogInterface;
-import android.os.AsyncTask;
 import android.os.Bundle;
 import android.text.format.Formatter;
 import android.view.LayoutInflater;
@@ -13,11 +12,12 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentActivity;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
+import java.util.concurrent.Future;
 
 import ca.pkay.rcloneexplorer.InteractiveRunner;
 import ca.pkay.rcloneexplorer.InteractiveRunner.ErrorHandler;
@@ -29,6 +29,7 @@ import ca.pkay.rcloneexplorer.Rclone;
 import ca.pkay.rcloneexplorer.RemoteConfig.OauthHelper;
 import ca.pkay.rcloneexplorer.RemoteConfig.OauthHelper.InitOauthStep;
 import ca.pkay.rcloneexplorer.RemoteConfig.OauthHelper.OauthFinishStep;
+import ca.pkay.rcloneexplorer.util.AppExecutors;
 import ca.pkay.rcloneexplorer.util.FLog;
 import es.dmoral.toasty.Toasty;
 
@@ -54,6 +55,8 @@ public class RemotePropertiesDialog extends DialogFragment {
     private Rclone rclone;
     private TextView remoteStorageStats;
     private Context context;
+    private Future<?> aboutFuture;
+    private Future<?> reconnectFuture;
 
     public RemotePropertiesDialog() {}
 
@@ -99,7 +102,7 @@ public class RemotePropertiesDialog extends DialogFragment {
 
         View authorizeContainer = view.findViewById(R.id.remote_authorization_container);
         if (remote.isOAuth()) {
-            authorizeContainer.setOnClickListener(v -> new ReconnectRemoteTask(rclone, remote, context).executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR));
+            authorizeContainer.setOnClickListener(v -> reconnectRemoteAsync());
         } else {
             authorizeContainer.setVisibility(View.GONE);
         }
@@ -131,17 +134,74 @@ public class RemotePropertiesDialog extends DialogFragment {
 
     private void updateStorageUsage() {
         remoteStorageStats.setText(R.string.calculating);
-        new AboutRemoteTask(rclone, remote, result -> {
-            if (result.hasFailed()) {
-                remoteStorageStats.setText(R.string.remote_properties_about_failed);
+        if (aboutFuture != null) {
+            aboutFuture.cancel(true);
+        }
+        RemoteItem targetRemote = remote;
+        aboutFuture = AppExecutors.io().submit(() -> {
+            Rclone.AboutResult result = rclone.aboutRemote(targetRemote);
+            if (Thread.currentThread().isInterrupted()) {
                 return;
             }
-            storageUsed = result.getUsed();
-            storageTotal = result.getTotal();
-            storageFree = result.getFree();
-            storageTrashed = result.getTrashed();
-            showStorageMetrics();
-        }).execute();
+            AppExecutors.runOnMain(() -> {
+                if (!isAdded() || remoteStorageStats == null) {
+                    return;
+                }
+                if (result.hasFailed()) {
+                    remoteStorageStats.setText(R.string.remote_properties_about_failed);
+                    return;
+                }
+                storageUsed = result.getUsed();
+                storageTotal = result.getTotal();
+                storageFree = result.getFree();
+                storageTrashed = result.getTrashed();
+                showStorageMetrics();
+            });
+        });
+    }
+
+    private void reconnectRemoteAsync() {
+        if (reconnectFuture != null && !reconnectFuture.isDone()) {
+            return;
+        }
+        Context activityContext = context;
+        Context appContext = activityContext.getApplicationContext();
+        RemoteItem targetRemote = remote;
+        reconnectFuture = AppExecutors.io().submit(() -> {
+            final Process process = rclone.reconnectRemote(targetRemote);
+            if (process != null) {
+                Step start = new Step("y/n> ", new StringAction("y"));
+                Step postOauth = start.addFollowing("y/n> ", "y")
+                        .addFollowing(new InitOauthStep(activityContext))
+                        .addFollowing(new OauthFinishStep());
+
+                if (RemoteItem.ONEDRIVE == targetRemote.getType()) {
+                    postOauth.addFollowing("OneDrive Personal or Business", "onedrive")
+                            .addFollowing("Chose drive to use:> ", "0")
+                            .addFollowing("y/n> ", "y");
+                }
+
+                ErrorHandler errorHandler = e -> {
+                    FLog.e(TAG, "onError: The recipe for %s is probably bad", e, targetRemote.getTypeReadable());
+                    process.destroy();
+                    if (e instanceof ActivityNotFoundException) {
+                        AppExecutors.runOnMain(() ->
+                                Toasty.error(appContext, appContext.getString(R.string.no_app_found_for_this_link), Toast.LENGTH_LONG).show());
+                    }
+                };
+
+                InteractiveRunner interactiveRunner = new InteractiveRunner(start, errorHandler, process);
+                OauthHelper.registerRunner(interactiveRunner);
+                interactiveRunner.runSteps();
+
+                try {
+                    process.waitFor();
+                } catch (InterruptedException e) {
+                    process.destroy();
+                    FLog.e(TAG, "reconnectRemoteAsync interrupted", e);
+                }
+            }
+        });
     }
 
     private void showStorageMetrics() {
@@ -163,99 +223,11 @@ public class RemotePropertiesDialog extends DialogFragment {
     @Override
     public void onDismiss(DialogInterface dialog) {
         super.onDismiss(dialog);
-    }
-
-    private interface AboutResultHandler {
-        void onResult(Rclone.AboutResult result);
-    }
-
-    private static class AboutRemoteTask extends AsyncTask<Void, Void, Rclone.AboutResult> {
-
-        private Rclone rclone;
-        private RemoteItem remoteItem;
-        private AboutResultHandler handler;
-
-        public AboutRemoteTask(Rclone rclone, RemoteItem remoteItem, AboutResultHandler handler) {
-            this.rclone = rclone;
-            this.remoteItem = remoteItem;
-            this.handler = handler;
+        if (aboutFuture != null) {
+            aboutFuture.cancel(true);
         }
-
-        @Override
-        protected Rclone.AboutResult doInBackground(Void... params) {
-            return rclone.aboutRemote(remoteItem);
-        }
-
-        @Override
-        protected void onPostExecute(Rclone.AboutResult result) {
-            super.onPostExecute(result);
-            handler.onResult(result);
-        }
-    }
-
-    private static class ReconnectRemoteTask extends AsyncTask<Void, Void, Void> {
-
-        private Rclone rclone;
-        private RemoteItem remoteItem;
-        private Context context;
-
-        public ReconnectRemoteTask(Rclone rclone, RemoteItem remoteItem, Context context) {
-            this.rclone = rclone;
-            this.remoteItem = remoteItem;
-            this.context = context;
-        }
-
-        @Override
-        protected Void doInBackground(Void... params) {
-            Context appContext = context.getApplicationContext();
-            final Process process = rclone.reconnectRemote(remoteItem);
-            if (process != null) {
-                // Since this is invoked on already existing remotes, we need
-                // to confirm renewing the token.
-                //
-                // Already have a token - refresh?
-                // y) Yes
-                // n) No
-                // y/n> Use auto config?
-                //  * Say Y if not sure
-                //  * Say N if you are working on a remote or headless machine
-                // y) Yes
-                // n) No
-                // y/n>
-
-                // recipe definition
-                Step start = new Step("y/n> ", new StringAction("y"));
-                Step postOauth = start.addFollowing("y/n> ", "y")
-                        .addFollowing(new InitOauthStep(context))
-                        .addFollowing(new OauthFinishStep());
-
-                if (RemoteItem.ONEDRIVE == remoteItem.getType()) {
-                    // OneDrive needs active drive selection
-                    postOauth.addFollowing("OneDrive Personal or Business", "onedrive")
-                            .addFollowing("Chose drive to use:> ", "0")
-                            .addFollowing("y/n> ", "y");
-                }
-
-                ErrorHandler errorHandler = e -> {
-                    FLog.e(TAG, "onError: The recipe for %s is probably bad", e, remoteItem.getTypeReadable());
-                    process.destroy();
-                    // Appcenter #965158510
-                    if (e instanceof ActivityNotFoundException) {
-                        Toasty.error(appContext, appContext.getString(R.string.no_app_found_for_this_link), Toast.LENGTH_LONG).show();
-                    }
-                };
-
-                InteractiveRunner interactiveRunner = new InteractiveRunner(start, errorHandler, process);
-                OauthHelper.registerRunner(interactiveRunner);
-                interactiveRunner.runSteps();
-
-                try {
-                    process.waitFor();
-                } catch (InterruptedException e) {
-                    FLog.e(TAG, "doInBackground: ", e);
-                }
-            }
-            return null;
+        if (reconnectFuture != null) {
+            reconnectFuture.cancel(true);
         }
     }
 }

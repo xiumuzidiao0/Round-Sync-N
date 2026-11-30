@@ -8,7 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.os.AsyncTask;
 import android.os.Bundle;
 import android.util.Base64;
 import android.util.Log;
@@ -42,6 +41,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Stack;
+import java.util.concurrent.Future;
 
 import ca.pkay.rcloneexplorer.Dialogs.GoToDialog;
 import ca.pkay.rcloneexplorer.Dialogs.InputDialog;
@@ -53,7 +53,9 @@ import ca.pkay.rcloneexplorer.Items.RemoteItem;
 import ca.pkay.rcloneexplorer.R;
 import ca.pkay.rcloneexplorer.Rclone;
 import ca.pkay.rcloneexplorer.RecyclerViewAdapters.FileExplorerRecyclerViewAdapter;
+import ca.pkay.rcloneexplorer.RemoteConfig.SmbConfigUtils;
 import ca.pkay.rcloneexplorer.Services.ThumbnailsLoadingService;
+import ca.pkay.rcloneexplorer.util.AppExecutors;
 import ca.pkay.rcloneexplorer.util.FLog;
 import ca.pkay.rcloneexplorer.util.LargeParcel;
 import de.felixnuesse.ui.BreadcrumbView;
@@ -93,7 +95,7 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
     private LinearLayoutManager recyclerViewLinearLayoutManager;
     private SwipeRefreshLayout swipeRefreshLayout;
 
-    private AsyncTask fetchDirectoryTask;
+    private Future<?> fetchDirectoryFuture;
 
     private String originalToolbarTitle;
     private int sortOrder;
@@ -154,6 +156,13 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
         String path;
         if (savedInstanceState == null) {
             path = "//" + remoteName;
+            if (mInitialPath.isEmpty() && remote.isRemoteType(RemoteItem.SMB) && !remote.isAlias() && !remote.isCrypt() && !remote.isCache()) {
+                String defaultShare = SmbConfigUtils.getDefaultShare(getContext(), remoteName);
+                if (!defaultShare.isEmpty()) {
+                    path = defaultShare;
+                    buildStackFromPath(remoteName, path);
+                }
+            }
             directoryObject.setPath(path);
         } else {
             path = savedInstanceState.getString(SAVED_PATH);
@@ -227,8 +236,7 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
             showSFTPgoToDialog();
         } else {
             if (directoryObject.isDirectoryContentEmpty()) {
-                fetchDirectoryTask = new FetchDirectoryContent().execute();
-                swipeRefreshLayout.setRefreshing(true);
+                startFetchDirectory(false);
             } else {
                 recyclerViewAdapter.newData(directoryObject.getDirectoryContent());
             }
@@ -248,7 +256,10 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
             directoryObject.setPath(mInitialPath);
             breadcrumbView.buildBreadCrumbsFromPath(remote.getDisplayName()+directoryObject.getCurrentPath());
         } else {
-            breadcrumbView.addCrumb(remote.getDisplayName(), "//");
+            breadcrumbView.addCrumb(remote.getDisplayName(), "//" + remoteName);
+            if (!directoryObject.getCurrentPath().equals("//" + remoteName)) {
+                breadcrumbView.buildBreadCrumbsFromPath(directoryObject.getCurrentPath());
+            }
         }
 
         if (savedInstanceState != null && savedInstanceState.getBoolean(SAVED_SEARCH_MODE, false)) {
@@ -258,6 +269,10 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
 
         if(mSelectedFolderCallback != null) {
             fab.setOnClickListener(v -> {
+                if (SmbConfigUtils.isAtSmbServerRoot(remote, directoryObject.getCurrentPath())) {
+                    Toasty.info(context, getString(R.string.smb_select_share_first), Toast.LENGTH_LONG, true).show();
+                    return;
+                }
                 String target = "/"+directoryObject.getCurrentPath();
                 if(target.startsWith("///")){
                     target = target.replace("//", "");
@@ -282,11 +297,7 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
         if (directoryObject.isContentValid()) {
             return;
         }
-        if (fetchDirectoryTask != null) {
-            fetchDirectoryTask.cancel(true);
-        }
-        swipeRefreshLayout.setRefreshing(true);
-        fetchDirectoryTask = new FetchDirectoryContent(true).execute();
+        startFetchDirectory(true);
     }
 
     @Override
@@ -357,13 +368,10 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
             }
 
             if (path.equals(broadcastPath)) {
-                if (fetchDirectoryTask != null) {
-                    fetchDirectoryTask.cancel(true);
-                }
                 if (directoryObject.isPathInCache(broadcastPath)) {
                     directoryObject.removePathFromCache(broadcastPath);
                 }
-                fetchDirectoryTask = new FetchDirectoryContent(true).execute();
+                startFetchDirectory(true);
             } else if (directoryObject.isPathInCache(broadcastPath)) {
                 directoryObject.removePathFromCache(broadcastPath);
             }
@@ -373,14 +381,11 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
             }
 
             if (path.equals(broadcastPath2)) {
-                if (fetchDirectoryTask != null) {
-                    fetchDirectoryTask.cancel(true);
-                }
                 swipeRefreshLayout.setRefreshing(false);
                 if (directoryObject.isPathInCache(broadcastPath2)) {
                     directoryObject.removePathFromCache(broadcastPath2);
                 }
-                fetchDirectoryTask = new FetchDirectoryContent(true).execute();
+                startFetchDirectory(true);
             } else if (directoryObject.isPathInCache(broadcastPath2)) {
                 directoryObject.removePathFromCache(broadcastPath2);
             }
@@ -438,10 +443,7 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
      */
     @Override
     public void onRefresh() {
-        if (fetchDirectoryTask != null) {
-            fetchDirectoryTask.cancel(true);
-        }
-        fetchDirectoryTask = new FetchDirectoryContent(true).execute();
+        startFetchDirectory(true);
     }
 
     private void startThumbnailService() {
@@ -670,11 +672,15 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
     }
 
     @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        cancelFetchDirectory();
+    }
+
+    @Override
     public void onDetach() {
         super.onDetach();
-        if (fetchDirectoryTask != null) {
-            fetchDirectoryTask.cancel(true);
-        }
+        cancelFetchDirectory();
         ((FragmentActivity) context).setTitle(originalToolbarTitle);
         breadcrumbView.clearCrumbs();
         breadcrumbView.setVisibility(View.GONE);
@@ -696,16 +702,14 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
             searchClicked();
         }
 
-        if (fetchDirectoryTask != null) {
-            fetchDirectoryTask.cancel(true);
-        }
+        cancelFetchDirectory();
 
         if (!directoryObject.isContentValid(fileItem.getPath())) {
             swipeRefreshLayout.setRefreshing(true);
             directoryObject.restoreFromCache(fileItem.getPath());
             sortDirectory();
             recyclerViewAdapter.newData(directoryObject.getDirectoryContent());
-            fetchDirectoryTask = new FetchDirectoryContent(true).execute();
+            startFetchDirectory(true);
         } else if (directoryObject.isPathInCache(fileItem.getPath())) {
             directoryObject.restoreFromCache(fileItem.getPath());
             sortDirectory();
@@ -714,7 +718,7 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
         } else {
             directoryObject.setPath(fileItem.getPath());
             recyclerViewAdapter.clear();
-            fetchDirectoryTask = new FetchDirectoryContent().execute();
+            startFetchDirectory(false);
         }
     }
 
@@ -739,10 +743,7 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
         if (directoryObject.getCurrentPath().equals(path)) {
             return;
         }
-        swipeRefreshLayout.setRefreshing(false);
-        if (fetchDirectoryTask != null) {
-            fetchDirectoryTask.cancel(true);
-        }
+        cancelFetchDirectory();
         directoryObject.setPath(path);
         //noinspection StatementWithEmptyBody
         while (!pathStack.empty() && !pathStack.pop().equals(path)) {
@@ -760,7 +761,7 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
                 int position = directoryPosition.get(directoryObject.getCurrentPath());
                 recyclerViewLinearLayoutManager.scrollToPositionWithOffset(position, 10);
             }
-            fetchDirectoryTask = new FetchDirectoryContent(true).execute();
+            startFetchDirectory(true);
         } else if (directoryObject.isPathInCache(path)) {
             directoryObject.restoreFromCache(path);
             sortDirectory();
@@ -770,7 +771,7 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
                 recyclerViewLinearLayoutManager.scrollToPositionWithOffset(position, 10);
             }
         } else {
-            fetchDirectoryTask = new FetchDirectoryContent().execute();
+            startFetchDirectory(false);
         }
     }
 
@@ -784,8 +785,7 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
         directoryObject.clear();
         String path = "//" + remoteName;
         directoryObject.setPath(path);
-        swipeRefreshLayout.setRefreshing(true);
-        fetchDirectoryTask = new FetchDirectoryContent().execute();
+        startFetchDirectory(false);
 
         SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context);
         SharedPreferences.Editor editor = sharedPreferences.edit();
@@ -807,8 +807,7 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
         directoryObject.clear();
         String path = "//" + remoteName;
         directoryObject.setPath(path);
-        swipeRefreshLayout.setRefreshing(true);
-        fetchDirectoryTask = new FetchDirectoryContent().execute();
+        startFetchDirectory(false);
 
         SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context);
         SharedPreferences.Editor editor = sharedPreferences.edit();
@@ -828,79 +827,59 @@ public class RemoteFolderPickerFragment extends Fragment implements   FileExplor
         mSelectedFolderCallback = fsc;
     }
 
-    /***********************************************************************************************
-     * AsyncTask classes
-     ***********************************************************************************************/
-    @SuppressLint("StaticFieldLeak")
-    private class FetchDirectoryContent extends AsyncTask<Void, Void, List<FileItem>> {
-
-        private boolean silentFetch;
-
-        FetchDirectoryContent() {
-            this(false);
+    private void cancelFetchDirectory() {
+        if (fetchDirectoryFuture != null) {
+            fetchDirectoryFuture.cancel(true);
+            fetchDirectoryFuture = null;
         }
-
-        FetchDirectoryContent(boolean silentFetch) {
-            this.silentFetch = silentFetch;
+        if (swipeRefreshLayout != null) {
+            swipeRefreshLayout.setRefreshing(false);
         }
+    }
 
-        @Override
-        protected void onPreExecute() {
-            super.onPreExecute();
-
-            if (swipeRefreshLayout != null) {
-                swipeRefreshLayout.setRefreshing(true);
-            }
+    private void startFetchDirectory(boolean silentFetch) {
+        cancelFetchDirectory();
+        if (swipeRefreshLayout != null) {
+            swipeRefreshLayout.setRefreshing(true);
         }
-
-        @Override
-        protected List<FileItem> doInBackground(Void... voids) {
-            List<FileItem> fileItemList;
-            fileItemList = rclone.getDirectoryContent(remote, directoryObject.getCurrentPath(), startAtRoot);
-            return fileItemList;
-        }
-
-        @Override
-        protected void onPostExecute(List<FileItem> fileItems) {
-            super.onPostExecute(fileItems);
-            if (swipeRefreshLayout != null) {
-                swipeRefreshLayout.setRefreshing(false);
-            }
-            if (null == getContext()) {
-                FLog.w(TAG, "FetchDirectoryContent/onPostExecute: discarding refresh");
+        final String targetPath = directoryObject.getCurrentPath();
+        final boolean targetStartAtRoot = startAtRoot;
+        fetchDirectoryFuture = AppExecutors.io().submit(() -> {
+            List<FileItem> fileItemList = rclone.getDirectoryContent(remote, targetPath, targetStartAtRoot);
+            if (Thread.currentThread().isInterrupted()) {
                 return;
             }
-            if (fileItems == null) {
-                if (silentFetch) {
+            AppExecutors.runOnMain(() -> {
+                if (swipeRefreshLayout != null) {
+                    swipeRefreshLayout.setRefreshing(false);
+                }
+                if (null == getContext() || !isAdded()) {
+                    FLog.w(TAG, "startFetchDirectory: discarding refresh");
                     return;
                 }
-                FLog.w(TAG, "FetchDirectoryContent/onPostExecute: "+getString(R.string.error_getting_dir_content));
-                Toasty.error(context, getString(R.string.error_getting_dir_content), Toast.LENGTH_SHORT, true).show();
-                fileItems = new ArrayList<>();
-            }
+                List<FileItem> items = fileItemList;
+                if (items == null) {
+                    if (silentFetch) {
+                        return;
+                    }
+                    FLog.w(TAG, "startFetchDirectory: " + getString(R.string.error_getting_dir_content));
+                    Toasty.error(context, getString(R.string.error_getting_dir_content), Toast.LENGTH_SHORT, true).show();
+                    items = new ArrayList<>();
+                }
 
-            directoryObject.setContent(fileItems);
-            sortDirectory();
+                directoryObject.setContent(items);
+                sortDirectory();
 
-            if (isSearchMode && searchString != null) {
-                searchDirContent(searchString);
-            } else {
-                if (recyclerViewAdapter != null) {
+                if (isSearchMode && searchString != null) {
+                    searchDirContent(searchString);
+                } else if (recyclerViewAdapter != null) {
                     if (silentFetch) {
                         recyclerViewAdapter.updateData(directoryObject.getDirectoryContent());
                     } else {
                         recyclerViewAdapter.newData(directoryObject.getDirectoryContent());
                     }
                 }
-            }
-        }
-
-        @Override
-        protected void onCancelled() {
-            super.onCancelled();
-            if (swipeRefreshLayout != null) {
-                swipeRefreshLayout.setRefreshing(false);
-            }
-        }
+            });
+        });
     }
 }

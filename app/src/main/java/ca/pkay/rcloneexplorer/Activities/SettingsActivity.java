@@ -1,39 +1,37 @@
 package ca.pkay.rcloneexplorer.Activities;
 
-
-import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 
-import androidx.fragment.app.Fragment;
-import androidx.fragment.app.FragmentManager;
-import androidx.fragment.app.FragmentTransaction;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
+import androidx.fragment.app.FragmentTransaction;
 
-import ca.pkay.rcloneexplorer.Settings.FileAccessPreferencesFragment;
+import ca.pkay.rcloneexplorer.R;
 import ca.pkay.rcloneexplorer.Settings.FileAccessSettingsFragment;
+import ca.pkay.rcloneexplorer.Settings.GeneralPreferencesFragment;
 import ca.pkay.rcloneexplorer.Settings.LogPreferencesFragment;
 import ca.pkay.rcloneexplorer.Settings.NotificationPreferencesFragment;
 import ca.pkay.rcloneexplorer.Settings.SettingsFragment;
-import ca.pkay.rcloneexplorer.Settings.GeneralPreferencesFragment;
 import ca.pkay.rcloneexplorer.Settings.ThemingPreferencesFragment;
 import ca.pkay.rcloneexplorer.util.ActivityHelper;
-import ca.pkay.rcloneexplorer.R;
-import ca.pkay.rcloneexplorer.RuntimeConfiguration;
 
 public class SettingsActivity extends AppCompatActivity implements SettingsFragment.OnSettingCategorySelectedListener {
 
     public final static String THEME_CHANGED = "ca.pkay.rcexplorer.SettingsActivity.THEME_CHANGED";
     private final String SAVED_THEME_CHANGE = "ca.pkay.rcexplorer.SettingsActivity.OUTSTATE_THEME_CHANGED";
+    private final String SAVED_CATEGORY = "ca.pkay.rcexplorer.SettingsActivity.SELECTED_CATEGORY";
+    private final String SAVED_HAS_DETAIL = "ca.pkay.rcexplorer.SettingsActivity.HAS_DETAIL";
     private final String SAVED_FRAGMENT = "ca.pkay.rcexplorer.SettingsActivity.RESTORE_FRAGMENT";
-    private boolean themeHasChanged;
+    private final String MASTER_FRAGMENT = "ca.pkay.rcexplorer.SettingsActivity.MASTER_FRAGMENT";
 
-    @Override
-    protected void attachBaseContext(Context newBase) {
-        super.attachBaseContext(RuntimeConfiguration.attach(this, newBase));
-    }
+    private boolean themeHasChanged;
+    private boolean isTwoPane;
+    private int selectedCategory = SettingsFragment.GENERAL_SETTINGS;
+    private boolean hasOpenDetail;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -48,17 +46,39 @@ public class SettingsActivity extends AppCompatActivity implements SettingsFragm
             actionBar.setDisplayShowHomeEnabled(true);
         }
 
+        isTwoPane = findViewById(R.id.flSettingsMaster) != null;
+
         FragmentManager fragmentManager = getSupportFragmentManager();
         for (int i = 0; i < fragmentManager.getBackStackEntryCount(); i++) {
-            fragmentManager.popBackStack();
+            fragmentManager.popBackStackImmediate();
         }
 
-        startSettingsFragment();
+        Fragment existingMaster = fragmentManager.findFragmentByTag(MASTER_FRAGMENT);
+        if (existingMaster != null) {
+            fragmentManager.beginTransaction().remove(existingMaster).commitNow();
+        }
 
         if (savedInstanceState != null) {
-            Fragment fragment = getSupportFragmentManager().findFragmentByTag(SAVED_FRAGMENT);
-            if (fragment != null) {
-                restoreFragment(fragment);
+            selectedCategory = savedInstanceState.getInt(SAVED_CATEGORY, SettingsFragment.GENERAL_SETTINGS);
+            hasOpenDetail = savedInstanceState.getBoolean(SAVED_HAS_DETAIL, false);
+        }
+
+        if (isTwoPane) {
+            SettingsFragment masterFragment = SettingsFragment.newInstance();
+            masterFragment.setSelectedCategory(selectedCategory);
+            fragmentManager.beginTransaction()
+                    .replace(R.id.flSettingsMaster, masterFragment, MASTER_FRAGMENT)
+                    .commit();
+            showCategoryDetail(selectedCategory, false);
+        } else {
+            startSettingsFragment();
+            if (savedInstanceState != null && hasOpenDetail) {
+                showCategoryDetail(selectedCategory, true);
+            } else if (savedInstanceState != null) {
+                Fragment fragment = fragmentManager.findFragmentByTag(SAVED_FRAGMENT);
+                if (fragment != null) {
+                    restoreFragment(fragment);
+                }
             }
         }
 
@@ -72,6 +92,9 @@ public class SettingsActivity extends AppCompatActivity implements SettingsFragm
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putBoolean(SAVED_THEME_CHANGE, themeHasChanged);
+        outState.putInt(SAVED_CATEGORY, selectedCategory);
+        boolean detailVisible = isTwoPane || getSupportFragmentManager().getBackStackEntryCount() > 0;
+        outState.putBoolean(SAVED_HAS_DETAIL, detailVisible);
     }
 
     @Override
@@ -87,15 +110,15 @@ public class SettingsActivity extends AppCompatActivity implements SettingsFragm
 
     private void restoreFragment(Fragment fragment) {
         if (fragment instanceof GeneralPreferencesFragment) {
-            startGeneralSettingsFragment();
+            showCategoryDetail(SettingsFragment.GENERAL_SETTINGS, true);
         } else if (fragment instanceof FileAccessSettingsFragment) {
-            startFileAccessSettingsFragment();
+            showCategoryDetail(SettingsFragment.FILE_ACCESS_SETTINGS, true);
         } else if (fragment instanceof ThemingPreferencesFragment) {
-            startLookAndFeelSettingsFragment();
+            showCategoryDetail(SettingsFragment.LOOK_AND_FEEL_SETTINGS, true);
         } else if (fragment instanceof NotificationPreferencesFragment) {
-            startNotificationSettingsFragment();
+            showCategoryDetail(SettingsFragment.NOTIFICATION_SETTINGS, true);
         } else if (fragment instanceof LogPreferencesFragment) {
-            startLoggingSettingsActivity();
+            showCategoryDetail(SettingsFragment.LOGGING_SETTINGS, true);
         }
     }
 
@@ -105,61 +128,41 @@ public class SettingsActivity extends AppCompatActivity implements SettingsFragm
         transaction.commit();
     }
 
-    private void startGeneralSettingsFragment() {
-        FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
-        transaction.replace(R.id.flFragment, new GeneralPreferencesFragment(), SAVED_FRAGMENT);
-        transaction.addToBackStack(null);
-        transaction.commit();
+    private Fragment createCategoryFragment(int category) {
+        switch (category) {
+            case SettingsFragment.FILE_ACCESS_SETTINGS:
+                return FileAccessSettingsFragment.newInstance();
+            case SettingsFragment.LOOK_AND_FEEL_SETTINGS:
+                return new ThemingPreferencesFragment();
+            case SettingsFragment.LOGGING_SETTINGS:
+                return new LogPreferencesFragment();
+            case SettingsFragment.NOTIFICATION_SETTINGS:
+                return new NotificationPreferencesFragment();
+            case SettingsFragment.GENERAL_SETTINGS:
+            default:
+                return new GeneralPreferencesFragment();
+        }
     }
 
-    private void startFileAccessSettingsFragment() {
-        FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
-        transaction.replace(R.id.flFragment, FileAccessSettingsFragment.newInstance(), SAVED_FRAGMENT);
-        //todo:  for now, use the old one until i can fully migrate the new one.
-        //transaction.replace(R.id.flFragment, new FileAccessPreferencesFragment(), SAVED_FRAGMENT);
-        transaction.addToBackStack(null);
-        transaction.commit();
-    }
+    private void showCategoryDetail(int category, boolean addToBackStack) {
+        selectedCategory = category;
+        hasOpenDetail = true;
 
-    private void startLookAndFeelSettingsFragment() {
-        FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
-        transaction.replace(R.id.flFragment, new ThemingPreferencesFragment(), SAVED_FRAGMENT);
-        transaction.addToBackStack(null);
-        transaction.commit();
-    }
+        Fragment master = getSupportFragmentManager().findFragmentByTag(MASTER_FRAGMENT);
+        if (master instanceof SettingsFragment) {
+            ((SettingsFragment) master).setSelectedCategory(category);
+        }
 
-    private void startNotificationSettingsFragment() {
         FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
-        transaction.replace(R.id.flFragment, new NotificationPreferencesFragment(), SAVED_FRAGMENT);
-        transaction.addToBackStack(null);
-        transaction.commit();
-    }
-
-    private void startLoggingSettingsActivity() {
-        FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
-        transaction.replace(R.id.flFragment, new LogPreferencesFragment(), SAVED_FRAGMENT);
-        transaction.addToBackStack(null);
+        transaction.replace(R.id.flFragment, createCategoryFragment(category), SAVED_FRAGMENT);
+        if (addToBackStack) {
+            transaction.addToBackStack(null);
+        }
         transaction.commit();
     }
 
     @Override
     public void onSettingCategoryClicked(int category) {
-        switch (category) {
-            case SettingsFragment.GENERAL_SETTINGS:
-                startGeneralSettingsFragment();
-                break;
-            case SettingsFragment.FILE_ACCESS_SETTINGS:
-                startFileAccessSettingsFragment();
-                break;
-            case SettingsFragment.LOOK_AND_FEEL_SETTINGS:
-                startLookAndFeelSettingsFragment();
-                break;
-            case SettingsFragment.LOGGING_SETTINGS:
-                startLoggingSettingsActivity();
-                break;
-            case SettingsFragment.NOTIFICATION_SETTINGS:
-                startNotificationSettingsFragment();
-                break;
-        }
+        showCategoryDetail(category, !isTwoPane);
     }
 }

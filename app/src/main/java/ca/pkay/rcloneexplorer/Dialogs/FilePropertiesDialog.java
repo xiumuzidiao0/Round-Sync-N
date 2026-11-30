@@ -1,12 +1,10 @@
 package ca.pkay.rcloneexplorer.Dialogs;
 
-import android.annotation.SuppressLint;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
-import android.os.AsyncTask;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -14,16 +12,18 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentActivity;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import java.util.concurrent.Future;
+
 import ca.pkay.rcloneexplorer.Items.FileItem;
 import ca.pkay.rcloneexplorer.Items.RemoteItem;
 import ca.pkay.rcloneexplorer.R;
 import ca.pkay.rcloneexplorer.Rclone;
+import ca.pkay.rcloneexplorer.util.AppExecutors;
 import es.dmoral.toasty.Toasty;
 
 public class FilePropertiesDialog extends DialogFragment {
@@ -37,7 +37,7 @@ public class FilePropertiesDialog extends DialogFragment {
     private RemoteItem remote;
     private View view;
     private Rclone rclone;
-    private AsyncTask[] asyncTasks;
+    private Future<?>[] hashFutures;
     private String md5String;
     private String sha1String;
     private Boolean showHash;
@@ -59,7 +59,7 @@ public class FilePropertiesDialog extends DialogFragment {
         }
 
         rclone = new Rclone(context);
-        asyncTasks = new AsyncTask[2];
+        hashFutures = new Future<?>[2];
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context, R.style.RoundedCornersDialog);
         LayoutInflater inflater = ((FragmentActivity)context).getLayoutInflater();
         view = inflater.inflate(R.layout.dialog_file_properties, null);
@@ -132,11 +132,7 @@ public class FilePropertiesDialog extends DialogFragment {
             outState.putString(SAVED_SHA1, sha1String);
         }
 
-        for (AsyncTask asyncTask : asyncTasks) {
-            if (asyncTask != null) {
-                asyncTask.cancel(true);
-            }
-        }
+        cancelHashCalculations();
     }
 
     public FilePropertiesDialog setFile(FileItem fileItem) {
@@ -166,10 +162,27 @@ public class FilePropertiesDialog extends DialogFragment {
             clipboardManager.setPrimaryClip(clipData);
             Toasty.info(context, getString(R.string.hash_copied_confirmation), Toast.LENGTH_SHORT, true).show();
         } else { // calculate md5
-            if (asyncTasks[0] != null) {
-                asyncTasks[0].cancel(true);
+            if (hashFutures[0] != null) {
+                hashFutures[0].cancel(true);
             }
-            asyncTasks[0] = new CalculateMD5().execute();
+            ((TextView) view.findViewById(R.id.file_md5)).setText(R.string.calculating);
+            hashFutures[0] = AppExecutors.io().submit(() -> {
+                String md5 = rclone.calculateMD5(remote, fileItem);
+                if (Thread.currentThread().isInterrupted()) {
+                    return;
+                }
+                AppExecutors.runOnMain(() -> {
+                    if (!isAdded() || view == null) {
+                        return;
+                    }
+                    ((TextView) view.findViewById(R.id.file_md5)).setText(md5);
+                    if (!md5.equals(getString(R.string.hash_error)) && !md5.equals(getString(R.string.hash_unsupported))) {
+                        md5String = md5;
+                    } else {
+                        md5String = null;
+                    }
+                });
+            });
         }
     }
 
@@ -185,73 +198,43 @@ public class FilePropertiesDialog extends DialogFragment {
             clipboardManager.setPrimaryClip(clipData);
             Toasty.info(context, getString(R.string.hash_copied_confirmation), Toast.LENGTH_SHORT, true).show();
         } else { // calculate sha1
-            if (asyncTasks[1] != null) {
-                asyncTasks[1].cancel(true);
+            if (hashFutures[1] != null) {
+                hashFutures[1].cancel(true);
             }
-            asyncTasks[1] = new CalculateSHA1().execute();
+            ((TextView) view.findViewById(R.id.file_sha1)).setText(R.string.calculating);
+            hashFutures[1] = AppExecutors.io().submit(() -> {
+                String sha1 = rclone.calculateSHA1(remote, fileItem);
+                if (Thread.currentThread().isInterrupted()) {
+                    return;
+                }
+                AppExecutors.runOnMain(() -> {
+                    if (!isAdded() || view == null) {
+                        return;
+                    }
+                    ((TextView) view.findViewById(R.id.file_sha1)).setText(sha1);
+                    if (!sha1.equals(getString(R.string.hash_error)) && !sha1.equals(getString(R.string.hash_unsupported))) {
+                        sha1String = sha1;
+                    } else {
+                        sha1String = null;
+                    }
+                });
+            });
         }
     }
 
     @Override
     public void onDismiss(DialogInterface dialog) {
         super.onDismiss(dialog);
-        for (AsyncTask asyncTask : asyncTasks) {
-            if (asyncTask != null) {
-                asyncTask.cancel(true);
-            }
-        }
+        cancelHashCalculations();
     }
 
-    @SuppressLint("StaticFieldLeak")
-    private class CalculateMD5 extends AsyncTask<Void, Void, String> {
-
-        @Override
-        protected void onPreExecute() {
-            super.onPreExecute();
-            ((TextView)view.findViewById(R.id.file_md5)).setText(R.string.calculating);
+    private void cancelHashCalculations() {
+        if (hashFutures == null) {
+            return;
         }
-
-        @Override
-        protected String doInBackground(Void... voids) {
-            return rclone.calculateMD5(remote, fileItem);
-        }
-
-        @Override
-        protected void onPostExecute(String md5) {
-            super.onPostExecute(md5);
-            ((TextView)view.findViewById(R.id.file_md5)).setText(md5);
-
-            if (!md5.equals(getString(R.string.hash_error)) && !md5.equals(getString(R.string.hash_unsupported))) {
-                md5String = md5;
-            } else {
-                md5String = null;
-            }
-        }
-    }
-
-    @SuppressLint("StaticFieldLeak")
-    private class CalculateSHA1 extends AsyncTask<Void, Void, String> {
-
-        @Override
-        protected void onPreExecute() {
-            super.onPreExecute();
-            ((TextView)view.findViewById(R.id.file_sha1)).setText(R.string.calculating);
-        }
-
-        @Override
-        protected String doInBackground(Void... voids) {
-            return rclone.calculateSHA1(remote, fileItem);
-        }
-
-        @Override
-        protected void onPostExecute(String sha1) {
-            super.onPostExecute(sha1);
-            ((TextView)view.findViewById(R.id.file_sha1)).setText(sha1);
-
-            if (!sha1.equals(getString(R.string.hash_error)) && !sha1.equals(getString(R.string.hash_unsupported))) {
-                sha1String = sha1;
-            } else {
-                sha1String = null;
+        for (Future<?> future : hashFutures) {
+            if (future != null) {
+                future.cancel(true);
             }
         }
     }

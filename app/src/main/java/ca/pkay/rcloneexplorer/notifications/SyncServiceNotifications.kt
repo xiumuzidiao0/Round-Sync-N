@@ -60,7 +60,7 @@ class SyncServiceNotifications(var mContext: Context) {
             showFailedNotification(content, notificationId, taskid)
             return
         }
-        if(mReportManager.getFailures()<=1) {
+        if(mReportManager.getFailures() == 0) {
             showFailedNotification(content, notificationId, taskid)
             mReportManager.lastFailedNotification(notificationId)
             mReportManager.addToFailureReport(title, content)
@@ -105,7 +105,7 @@ class SyncServiceNotifications(var mContext: Context) {
             return
         }
         var title = mContext.getString(R.string.operation_failed_cancelled)
-        if(mReportManager.getFailures()<=1) {
+        if(mReportManager.getFailures() == 0) {
             showCancelledNotification(content, notificationId, taskid)
             mReportManager.lastFailedNotification(notificationId)
             mReportManager.addToFailureReport(title, content)
@@ -152,7 +152,7 @@ class SyncServiceNotifications(var mContext: Context) {
             return
         }
 
-        if(mReportManager.getSucesses()<=1) {
+        if(mReportManager.getSucesses() == 0) {
             showSuccessNotification(title, content, notificationId)
             mReportManager.lastSuccededNotification(notificationId)
             mReportManager.addToSuccessReport(title, content)
