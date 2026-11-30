@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_dp_quick_backup"
+        android:icon="@drawable/ic_backup_task_24"
+        android:title="@string/dual_pane_quick_backup_task"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_dp_compare"
+        android:icon="@drawable/ic_compare_arrows_24"
+        android:title="@string/dual_pane_compare_folders"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_dp_search"
+        android:icon="@drawable/ic_search"
+        android:title="@string/search"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_dp_sort"
+        android:icon="@drawable/ic_sort"
+        android:title="@string/sort"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_dp_refresh"
+        android:title="@string/dual_pane_refresh_both"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_dp_toggle_hidden"
+        android:checkable="true"
+        android:title="@string/dual_pane_show_hidden"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_dp_swap_panes"
+        android:title="@string/dual_pane_swap_panes"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_dp_add_bookmark"
+        android:title="@string/dual_pane_add_bookmark"
+        app:showAsAction="never" />
+
+</menu>

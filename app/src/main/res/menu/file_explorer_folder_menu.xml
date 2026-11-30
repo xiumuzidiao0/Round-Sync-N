@@ -3,10 +3,22 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
+        android:id="@+id/action_toggle_view_mode"
+        android:icon="@drawable/ic_view_grid_24"
+        android:title="@string/switch_to_grid_view"
+        app:showAsAction="ifRoom" />
+
+    <item
         android:id="@+id/action_sort"
         android:icon="@drawable/ic_sort"
         android:title="@string/sort"
         app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_open_dual_pane"
+        android:icon="@drawable/ic_dual_pane_24"
+        android:title="@string/dual_pane_open_here"
+        app:showAsAction="never" />
 
     <item
         android:id="@+id/action_select_all"

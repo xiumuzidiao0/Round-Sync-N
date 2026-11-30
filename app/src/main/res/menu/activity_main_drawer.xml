@@ -12,6 +12,11 @@
             android:icon="@drawable/ic_twotone_cloud_24"
             android:title="@string/remotes" />
         <item
+            android:id="@+id/nav_dual_pane"
+            android:checkable="false"
+            android:icon="@drawable/ic_dual_pane_24"
+            android:title="@string/dual_pane_title" />
+        <item
             android:id="@+id/nav_tasks"
             android:icon="@drawable/ic_round_swap_vert_24"
             android:title="@string/tasks" />
