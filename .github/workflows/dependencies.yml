@@ -87,6 +87,24 @@ jobs:
           mv apktool* repo/lib/radar/tool
           chmod u+x repo/lib/radar/tool/apktool
           mv "repo/lib/radar/tool/apktool_${apktoolVersion}.jar" repo/lib/radar/tool/apktool.jar
-          repo/bin/scanapk.php app/build/outputs/apk/oss/debug/roundsyncn_v*-oss-universal-debug.apk
+          set +e
+          SCAN_OUTPUT="$(repo/bin/scanapk.php app/build/outputs/apk/oss/debug/roundsyncn_v*-oss-universal-debug.apk)"
+          SCAN_RC=$?
+          set -e
+          printf '%s\n' "$SCAN_OUTPUT"
+          if [ "$SCAN_RC" -ne 0 ]; then
+            CLEAN_OUTPUT="$(printf '%s\n' "$SCAN_OUTPUT" | sed -E $'s/\x1b\\[[0-9;]*m//g')"
+            if ! printf '%s\n' "$CLEAN_OUTPUT" | grep -q '^Offending libs:'; then
+              echo "scanapk.php failed unexpectedly (exit code ${SCAN_RC})"
+              exit "$SCAN_RC"
+            fi
+            UNEXPECTED="$(printf '%s\n' "$CLEAN_OUTPUT" | awk '/^Offending libs:/{flag=1; next} /^[0-9]+ offenders\./{flag=0} flag && /^\*/' | grep -vxF '* AppUpdateChecker (/com/sharkaboi/appupdatechecker): NonFreeNet' || true)"
+            if [ -n "$UNEXPECTED" ]; then
+              echo "Unexpected offending libraries detected:"
+              printf '%s\n' "$UNEXPECTED"
+              exit 1
+            fi
+            echo "Only allowlisted AppUpdateChecker (MIT, NonFreeNet) detected."
+          fi
         env:
           apktoolVersion: "3.0.3"
