@@ -80,13 +80,13 @@ jobs:
 
       - name: 'Check for non-FOSS libraries'
         run: |
-          wget https://github.com/iBotPeaches/Apktool/releases/download/v$apktoolVersion/apktool_$apktoolVersion.jar
-          wget https://github.com/iBotPeaches/Apktool/raw/master/scripts/linux/apktool
-          git clone https://gitlab.com/IzzyOnDroid/repo.git
+          wget -q "https://github.com/iBotPeaches/Apktool/releases/download/v${apktoolVersion}/apktool_${apktoolVersion}.jar"
+          wget -q "https://raw.githubusercontent.com/iBotPeaches/Apktool/v${apktoolVersion}/scripts/linux/apktool"
+          git clone --depth 1 https://gitlab.com/IzzyOnDroid/repo.git
           mkdir -p repo/lib/radar/tool
           mv apktool* repo/lib/radar/tool
           chmod u+x repo/lib/radar/tool/apktool
-          mv repo/lib/radar/tool/apktool_$apktoolVersion.jar repo/lib/radar/tool/apktool.jar
+          mv "repo/lib/radar/tool/apktool_${apktoolVersion}.jar" repo/lib/radar/tool/apktool.jar
           repo/bin/scanapk.php app/build/outputs/apk/oss/debug/roundsyncn_v*-oss-universal-debug.apk
         env:
-          apktoolVersion: "2.9.3"
+          apktoolVersion: "3.0.3"
