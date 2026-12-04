@@ -8,7 +8,7 @@ import ca.pkay.rcloneexplorer.notifications.support.StatusObject
 
 class DownloadWorkerNotification(var context: Context) : WorkerNotification(context) {
 
-    override val CHANNEL_ID = "de.felixnuesse.extract.download_service"
+    override val CHANNEL_ID = "io.github.xiumuzidiao0.roundsyncn.download_service"
 
 
     override val initialTitle = string(R.string.worker_download_initialtitle)

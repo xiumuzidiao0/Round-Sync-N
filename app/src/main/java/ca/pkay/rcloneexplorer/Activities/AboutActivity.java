@@ -44,6 +44,8 @@ public class AboutActivity extends AppCompatActivity {
         findViewById(R.id.open_source_libraries).setOnClickListener(v -> showOpenSourceLibraries());
         findViewById(R.id.star_on_github).setOnClickListener(v -> openAppGitHubLink());
         findViewById(R.id.report_bug).setOnClickListener(v -> reportBug());
+        findViewById(R.id.upstream_github_link).setOnClickListener(v -> openUpstreamGithubLink());
+        findViewById(R.id.fork_maintainer_github_link).setOnClickListener(v -> openForkMaintainerGithubLink());
         findViewById(R.id.author_github_link).setOnClickListener(v -> openAuthorGitHubLink());
         findViewById(R.id.maintainer_github_link).setOnClickListener(v -> openMaintainerGithubLink());
         findViewById(R.id.old_maintainer_github_link).setOnClickListener(v -> openOldMaintainerGithubLink());
@@ -96,7 +98,17 @@ public class AboutActivity extends AppCompatActivity {
     }
 
     private void openOldMaintainerGithubLink() {
-        Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.github_maintainer_url)));
+        Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.github_old_maintainer_url)));
+        tryStartActivity(this, browserIntent);
+    }
+
+    private void openForkMaintainerGithubLink() {
+        Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.github_fork_maintainer_url)));
+        tryStartActivity(this, browserIntent);
+    }
+
+    private void openUpstreamGithubLink() {
+        Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.github_upstream_url)));
         tryStartActivity(this, browserIntent);
     }
 }

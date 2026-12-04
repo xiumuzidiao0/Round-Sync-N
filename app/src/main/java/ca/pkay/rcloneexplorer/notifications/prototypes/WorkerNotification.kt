@@ -28,7 +28,7 @@ abstract class WorkerNotification(var mContext: Context) {
     open val CHANNEL_SUCCESS_ID = this.CHANNEL_ID + "_success"
     open val CHANNEL_FAIL_ID = this.CHANNEL_ID + "_fail"
 
-    val GROUP_ID = "de.felixnuesse.extract.taskworker.group"
+    val GROUP_ID = "io.github.xiumuzidiao0.roundsyncn.taskworker.group"
     val GROUP_DESCRIPTION = mContext.getString(R.string.workernotification_group_description)
 
 

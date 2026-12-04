@@ -47,15 +47,15 @@ class UpdateUserchoiceReceiver : BroadcastReceiver() {
                 "arm64-v8a" -> "arm64-v8a"
                 "armeabi-v7a" -> "armeabi-v7a"
                 else -> {
-                    Log.e(tag(), "Unknown ABI, trying unviversal!")
-                    "unviversal"
+                    Log.e(tag(), "Unknown ABI, trying universal!")
+                    "universal"
                 }
             }
 
             if(version.isNotEmpty()) {
                 if (Build.VERSION.SDK_INT >= VERSION_CODES.N) {
                     downloadAndInstall(
-                        URL("https://github.com/newhinton/Round-Sync/releases/download/$version/roundsync_$version-oss-$abi-release.apk"),
+                        URL("https://github.com/xiumuzidiao0/Round-Sync-N/releases/download/$version/roundsyncn_$version-oss-$abi-release.apk"),
                         context,
                         version,
                         abi
@@ -72,7 +72,7 @@ class UpdateUserchoiceReceiver : BroadcastReceiver() {
         Thread {
             val dir = context.externalCacheDir?.absolutePath ?: ""
             Log.e(tag(), "Download dir: $dir")
-            val target = File(dir, "roundsync_$version-oss-$abi-release.apk")
+            val target = File(dir, "roundsyncn_$version-oss-$abi-release.apk")
             url.openStream()
                 .use { input ->
                 FileOutputStream(target).use {

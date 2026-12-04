@@ -1,18 +1,26 @@
 ### Intro
-This application was created by [Patryk Kaczmarkiewicz](https://github.com/kaczmarkiewiczp). Your current build is maintained by [x0b](https://github.com/x0b).
+Round Sync N is an independent community-maintained fork maintained by [xiumuzidiao0](https://github.com/xiumuzidiao0).
 
-### Github contributors
-Additionally, these people have contributed towards making RCX better:
+Attribution & lineage:
+* Original project (**rcloneExplorer**) created by [Patryk Kaczmarkiewicz](https://github.com/patrykcoding)
+* **RCX** maintained by [x0b](https://github.com/x0b)
+* Upstream **Round Sync** maintained by [Felix Nüsse (newhinton)](https://github.com/newhinton/Round-Sync)
+* Community fork **Round Sync N** maintained by [xiumuzidiao0](https://github.com/xiumuzidiao0/Round-Sync-N)
+
+### Upstream RCX / Round Sync GitHub contributors
+Additionally, these contributors helped build the upstream codebase:
 
 * [buywetwok](https://github.com/buywetwok)
 * [davsinghm](https://github.com/davsinghm)
 * [alyssadev](https://github.com/alyssadev)
 
-[Join us now on Github.](https://github.com/x0b/rcx)
+[Join Round Sync N on GitHub.](https://github.com/xiumuzidiao0/Round-Sync-N)
 
 ## License
-    
+
     Copyright (C) 2018-2020 x0b <github.com/x0b>
+    Copyright (C) 2021-2025 Felix Nüsse <github.com/newhinton>
+    Copyright (C) 2025-2026 xiumuzidiao0 <github.com/xiumuzidiao0>
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by

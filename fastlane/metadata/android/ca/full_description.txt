@@ -1,16 +1,7 @@
-Round Sync t'ajuda a gestionar els teus fitxers allà on siguis, tant els del teu dispositiu local com els de molts proveïdors de serveis al núvol.
- 
-<b>Gestió de fitxers</b> 
-Pots llistar, veure, descarregar, pujar, moure, canviar el nom i suprimir fitxers i carpetes
+Round Sync N és una bifurcació comunitària independent de Round Sync (GPLv3) que empra rclone per gestionar fitxers al dispositiu i al núvol.
 
-<b>Estríming</b>
-Fa estrim de fitxers multimèdia i serveix fitxers i directoris via FTP, HTTP, WebDAV or DLNA
-
-<b>Sincronització</b>
-Pots crear tasques per programar automàticament la sicronització dels teus fitxers
-
-<b>Disseny Material</b>
-És compatible amb el tema fosc automàtic en l'estil Material You!
-
-<b>Accés a tot</b>
-Suporta l'Storage Access Framework (SAF) i això li permet d'accedir a la targeta SD, als dispositius USB, als sistemes habituals d'emmagatzematge i, per suposat, a tots els proveïdors de serveis al núvol compatibles amb rclone.
+* <b>Gestió de fitxers:</b> Gestor de fitxers a doble columna, llista, visualització, descàrrega, pujada, moviment, canvi de nom i comparació de carpetes
+* <b>Estríming:</b> Fa estrim de fitxers multimèdia i serveix fitxers i directoris via FTP, HTTP, WebDAV o DLNA
+* <b>Sincronització:</b> Crea tasques programades, límit d'amplada de banda i sincronització entre núvols
+* <b>Disseny Material:</b> Compatible amb tauletes, pantalles grans i tema fosc Material You
+* <b>Còpia de seguretat unificada:</b> Exportació i importació xifrada amb AES-256-GCM de configuracions, tasques i claus

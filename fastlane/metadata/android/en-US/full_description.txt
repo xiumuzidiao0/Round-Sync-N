@@ -1,7 +1,7 @@
-Round Sync helps you to mange your files, everywhere you go, on your local device or on most cloud providers.
+Round Sync N is an independent community-maintained fork of Round Sync (GPLv3) powered by rclone. Not affiliated with upstream Round Sync.
 
-* <b>File Management:</b> You can list, view, download, upload, move, rename, delete files and folders
-* <b>Streaming:</b> Stream media files, serve files and directories over FTP, HTTP, WebDAV or DLNA
-* <b>Syncing:</b> You can create tasks to automatically schedule syncs of your files
-* <b>Material Design:</b> Supports automatic dark theme in the style of material you!
-* <b>Access everything:</b> Supports Storage Access Framework (SAF) for SD card and USB device access, regular storage devices and of course any cloud compatible with rclone.
+* <b>Dual-Pane File Management:</b> MT-style dual columns with swipe-range multi-select, split divider, media streaming, text preview, and folder comparison
+* <b>Cloud Access:</b> OpenList, WebDAV, SMB (with LAN scan), FTP/FTPS/SFTP (key importer), plus all rclone remotes and pre-save connection testing
+* <b>Syncing & Automation:</b> Sync/Copy/Move/Bisync tasks, Cloud-to-Cloud editing, bandwidth limiting, event triggers, and run statistics
+* <b>Unified Encrypted Backup:</b> Export/import tasks, triggers, filters, settings, remotes, and SFTP keys with optional AES-256-GCM password protection
+* <b>Adaptive Material Design:</b> Tablet responsive layouts, dark theme, SAF, and Storage Virtual Content Provider

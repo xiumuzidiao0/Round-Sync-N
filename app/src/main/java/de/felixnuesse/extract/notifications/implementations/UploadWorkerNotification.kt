@@ -8,7 +8,7 @@ import ca.pkay.rcloneexplorer.notifications.support.StatusObject
 
 class UploadWorkerNotification(var context: Context) : WorkerNotification(context) {
 
-    override val CHANNEL_ID = "de.felixnuesse.extract.upload_service"
+    override val CHANNEL_ID = "io.github.xiumuzidiao0.roundsyncn.upload_service"
 
     override val initialTitle = string(R.string.worker_upload_initialtitle)
     override val serviceOngoingTitle = initialTitle

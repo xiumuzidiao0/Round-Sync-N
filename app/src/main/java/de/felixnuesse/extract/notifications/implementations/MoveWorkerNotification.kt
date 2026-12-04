@@ -9,7 +9,7 @@ import ca.pkay.rcloneexplorer.notifications.support.StatusObject
 
 class MoveWorkerNotification(var context: Context) : WorkerNotification(context) {
 
-    override val CHANNEL_ID = "de.felixnuesse.extract.move_service"
+    override val CHANNEL_ID = "io.github.xiumuzidiao0.roundsyncn.move_service"
 
     override val initialTitle = string(R.string.worker_move_initialtitle)
     override val serviceOngoingTitle = initialTitle

@@ -1,3 +1,12 @@
+### 2.5.6-N (Round Sync N Community Fork)
+* **New:** MT-style dual-pane file manager with swipe-range multi-select, draggable split divider, remote HTTP media streaming, lightweight text preview, and recursive folder compare
+* **New:** Cross-storage quick backup creation, native Cloud-to-Cloud task editing, `--bwlimit` throttling, and DB v8 task execution statistics
+* **New:** Bundled rclone v1.76.0 with OpenList, SMB LAN discovery, FTP/FTPS/SFTP key importer, and pre-save connection diagnostics
+* **New:** Unified full backup archive (tasks, triggers, filters, prefs, dual-pane state, `rclone.conf`, `sftp_keys/`) with optional AES-256-GCM encryption
+* **Internal:** Tablet adaptive layouts, `AppExecutors` background task migration, and updated package ID `io.github.xiumuzidiao0.roundsyncn`
+
+***
+
 ### 1.12.0
 * **New:** Support for accessing cloud files from other apps (SAF DocumentProvider)
 * **New:** Support for all DocumentProviders

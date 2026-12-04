@@ -10,7 +10,7 @@ import de.felixnuesse.extract.extensions.tag
 
 class DeleteWorkerNotification(var context: Context) : WorkerNotification(context) {
 
-    override val CHANNEL_ID = "de.felixnuesse.extract.delete_service"
+    override val CHANNEL_ID = "io.github.xiumuzidiao0.roundsyncn.delete_service"
 
     override val initialTitle = string(R.string.worker_deleting_initialtitle)
     override val serviceOngoingTitle = initialTitle
