@@ -22,10 +22,27 @@ jobs:
       uses: actions/setup-go@v5
       with:
         go-version: '${{ env.GO_VERSION }}'
-    - name: Setup Android SDK/NDK
-      uses: android-actions/setup-android@v3
-    - name: Install NDK from gradle.properties
-      run: sdkmanager "ndk;${{ env.NDK_VERSION }}"
+        cache: false
+    - name: Setup Android SDK and NDK
+      run: |
+        SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+        if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+        else
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)"
+        fi
+        if [ -z "$SDKMANAGER" ]; then
+          echo "sdkmanager not found under $SDK_ROOT/cmdline-tools"
+          exit 1
+        fi
+        echo "Using sdkmanager: $SDKMANAGER"
+        echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+        echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+        echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+        set +o pipefail
+        yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+        set -o pipefail
+        "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "ndk;${NDK_VERSION}"
     - name: Run unit tests
       run: ./gradlew :app:testOssDebugUnitTest -x :rclone:buildAll --no-daemon
     - name: Build app
