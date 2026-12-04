@@ -25,10 +25,12 @@
     <string name="credits_libraries">Biblioteques i Crèdits</string>
     <string name="star_on_github">Valora a GitHub</string>
     <string name="report_a_bug">Informa d\'un error</string>
-    <string name="author">Autor Original</string>
+    <string name="author">Autor original · rcloneExplorer</string>
     <string name="follow_on_github">Segueix a GitHub</string>
-    <string name="maintainer">Mantenidor</string>
-    <string name="old_maintainer">Antic Mantenidor</string>
+    <string name="maintainer">Mantenidor original · Round Sync</string>
+    <string name="old_maintainer">Antic mantenidor · RCX</string>
+    <string name="fork_maintainer">Mantenidor actual</string>
+    <string name="about_upstream_credits">Crèdits del projecte original</string>
     <string name="empty_folder">La carpeta és buida</string>
     <string name="ooops">Ups!</string>
     <string name="no_config_found">No s\'ha trobat cap configuració, importa\'n una o afegeix un remot</string>

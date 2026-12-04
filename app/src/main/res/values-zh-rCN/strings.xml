@@ -25,11 +25,12 @@
     <string name="credits_libraries">依赖库和许可</string>
     <string name="star_on_github">在 GitHub 上加星</string>
     <string name="report_a_bug">反馈 Bug</string>
-    <string name="author">原作者 (rcloneExplorer)</string>
+    <string name="author">原作者 · rcloneExplorer</string>
     <string name="follow_on_github">在 GitHub 上关注</string>
-    <string name="maintainer">上游维护者 (Round Sync)</string>
-    <string name="old_maintainer">前任维护者 (RCX)</string>
-    <string name="fork_maintainer">分支维护者 (Round Sync N)</string>
+    <string name="maintainer">上游维护者 · Round Sync</string>
+    <string name="old_maintainer">前任维护者 · RCX</string>
+    <string name="fork_maintainer">当前维护者</string>
+    <string name="about_upstream_credits">上游致谢</string>
     <string name="about_fork_notice_title">非官方社区维护分支声明</string>
     <string name="about_fork_notice_body">Round Sync N 是基于 Round Sync（GPLv3）构建的独立社区维护分支，新增 MT 风格双栏文件管理、OpenList/SMB/FTP/SFTP 优化、连接诊断与全量加密备份等功能，并非上游作者 newhinton 发布的官方版本。</string>
     <string name="about_upstream_repo">上游原项目 (Round Sync)</string>

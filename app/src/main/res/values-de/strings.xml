@@ -25,9 +25,11 @@
     <string name="credits_libraries">Bibliotheken und Danksagungen</string>
     <string name="star_on_github">Auf GitHub markieren</string>
     <string name="report_a_bug">Fehler melden</string>
-    <string name="author">Original-Autor</string>
+    <string name="author">Original-Autor · rcloneExplorer</string>
     <string name="follow_on_github">Auf GitHub anzeigen</string>
-    <string name="maintainer">Maintainer</string>
+    <string name="maintainer">Upstream-Maintainer · Round Sync</string>
+    <string name="fork_maintainer">Aktueller Maintainer</string>
+    <string name="about_upstream_credits">Upstream-Danksagung</string>
     <string name="empty_folder">Der Ordner ist leer</string>
     <string name="ooops">Ups!</string>
     <string name="no_config_found">Keine Konfiguration vorhanden, bitte importieren oder eine Remote hinzufügen</string>
@@ -390,7 +392,7 @@
     <string name="logFragment">Logs</string>
     <string name="alarm_while_idle">Erlaube Aufgaben wenn das Gerät im Schlafmodus ist</string>
     <string name="alarm_while_idle_summary">Dies kann mehr Akku verbrauchen da das Gerät extra aufwachen muss. Falls verboten können Aufgaben sehr verspätet starten</string>
-    <string name="old_maintainer">Alter Maintainer</string>
+    <string name="old_maintainer">Früherer Maintainer · RCX</string>
     <string name="operation_failed_no_unmetered">Wir konnten %1$s nicht synchronisieren da keine unbegrenzte Verbindung verfügbar war.</string>
     <string name="operation_failed_no_connection">Wir konnten %1$s nicht synchronisieren da keine Netzwerkverbindung verfügbar war.</string>
     <string name="task_data_validation_error_no_local_path">Du hast noch keinen lokalen Pfad ausgewählt</string>

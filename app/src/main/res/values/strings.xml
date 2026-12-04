@@ -25,15 +25,17 @@
     <string name="credits_libraries">Libraries and Credits</string>
     <string name="star_on_github">Star on GitHub</string>
     <string name="report_a_bug">Report a bug</string>
-    <string name="author">Original Author (rcloneExplorer)</string>
-    <string name="author_name" translatable="false">Patryk Kaczmarkiewicz &lt;github.com/patrykcoding&gt;</string>
+    <string name="author">Original Author · rcloneExplorer</string>
+    <string name="author_name" translatable="false">Patryk Kaczmarkiewicz</string>
     <string name="follow_on_github">Follow on GitHub</string>
-    <string name="maintainer">Upstream Maintainer (Round Sync)</string>
-    <string name="maintainer_name" translatable="false">Felix Nüsse &lt;github.com/newhinton&gt;</string>
-    <string name="old_maintainer">Former Maintainer (RCX)</string>
-    <string name="old_maintainer_name" translatable="false">x0b &lt;github.com/x0b&gt;</string>
-    <string name="fork_maintainer">Fork Maintainer (Round Sync N)</string>
-    <string name="fork_maintainer_name" translatable="false">xiumuzidiao0 &lt;github.com/xiumuzidiao0&gt;</string>
+    <string name="maintainer">Upstream Maintainer · Round Sync</string>
+    <string name="maintainer_name" translatable="false">Felix Nüsse</string>
+    <string name="old_maintainer">Former Maintainer · RCX</string>
+    <string name="old_maintainer_name" translatable="false">x0b</string>
+    <string name="fork_maintainer">Current Maintainer</string>
+    <string name="fork_maintainer_name" translatable="false">xiumuzidiao0</string>
+    <string name="fork_maintainer_github_handle" translatable="false">github.com/xiumuzidiao0</string>
+    <string name="about_upstream_credits">Upstream Credits</string>
     <string name="about_fork_notice_title">Unofficial Community Fork</string>
     <string name="about_fork_notice_body">Round Sync N is an independent community-maintained fork of Round Sync (GPLv3), adding MT-style dual-pane file management, OpenList/SMB/FTP/SFTP enhancements, connection diagnostics, and encrypted unified backups. It is not an official release from newhinton.</string>
     <string name="about_upstream_repo">Upstream Repository (Round Sync)</string>
