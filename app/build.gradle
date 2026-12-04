@@ -5,15 +5,23 @@ apply plugin: 'kotlinx-serialization'
 android {
     signingConfigs {
         release {
-            keyAlias 'fdroid'
-            storeFile file('.config/android/roundsync.keystore')
+            def envKeystore = System.getenv("KEYSTORE_FILE")
+            if (envKeystore != null && !envKeystore.isEmpty()) {
+                storeFile file(envKeystore)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS") ?: 'roundsyncn'
+                keyPassword System.getenv("KEY_PASSWORD")
+            } else {
+                keyAlias 'fdroid'
+                storeFile file('.config/android/roundsync.keystore')
+            }
         }
     }
     ndkVersion project.properties['de.felixnuesse.extract.ndkVersion']
     defaultConfig {
         generatedDensities = []
         vectorDrawables.generatedDensities = []
-        applicationId 'de.felixnuesse.extract'
+        applicationId 'io.github.xiumuzidiao0.roundsyncn'
         minSdkVersion 23
         compileSdk 34
         targetSdkVersion 34
@@ -21,7 +29,7 @@ android {
         versionName '2.5.6'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "java.lang.String", "VCP_AUTHORITY", "\"" + applicationId + ".vcp\"";
-        setProperty("archivesBaseName",  "roundsync_v"+versionName)
+        setProperty("archivesBaseName",  "roundsyncn_v"+versionName)
 
         externalNativeBuild {
             ndkBuild {
@@ -31,6 +39,7 @@ android {
     }
 
     buildFeatures {
+        buildConfig true
         viewBinding true
     }
 
@@ -51,7 +60,10 @@ android {
                     appIcon: "@mipmap/ic_launcher",
                     appIconRound: "@mipmap/ic_launcher_round"
             ]
-            signingConfig signingConfigs.release
+            def envKeystore = System.getenv("KEYSTORE_FILE")
+            if ((envKeystore != null && file(envKeystore).exists()) || file('.config/android/roundsync.keystore').exists()) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
@@ -119,8 +131,8 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-DEBUG"
             buildConfigField "java.lang.String", "VCP_AUTHORITY", "\"" + defaultConfig.applicationId + ".debug.vcp\"";
-            resValue("string", "app_name", "RS Debug")
-            resValue("string", "app_short_name", "RS Debug")
+            resValue("string", "app_name", "RSN Debug")
+            resValue("string", "app_short_name", "RSN Debug")
         }
     }
 
@@ -178,7 +190,7 @@ dependencies {
     annotationProcessor 'com.github.bumptech.glide:compiler:4.16.0'
     // REST Client
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
-    debugImplementation 'com.squareup.okhttp3:logging-interceptor:4.9.1'
+    debugImplementation 'com.squareup.okhttp3:logging-interceptor:4.12.0'
     // JSON
     implementation 'com.fasterxml.jackson.core:jackson-core:2.14.1'
     implementation 'com.fasterxml.jackson.core:jackson-annotations:2.14.1'

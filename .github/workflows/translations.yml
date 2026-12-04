@@ -12,24 +12,27 @@ jobs:
       files: ${{ steps.changeDetection.outputs.files }}
     steps:
       - uses: actions/checkout@v4
-      - name: Get changed files
-        id: changed-files
-        uses: tj-actions/changed-files@v44
-      - name: Verify build.gradle changed
+        with:
+          fetch-depth: 0
+      - name: Detect modified translation files
         id: changeDetection
-        env:
-          ALL_CHANGED_FILES: ${{ steps.changed-files.outputs.all_changed_files }}
         run: |
-          SEARCH='strings.xml'
-          CHANGEDFILES=''
-          for file in ${ALL_CHANGED_FILES}; do
-            if [[ "$file" == *values-*"$SEARCH" ]]; then
-              echo "$file was changed"
-              CHANGEDFILES="${CHANGEDFILES} $file"
-              echo "should-run=true" >> $GITHUB_OUTPUT 
-            fi
+          if [ -n "${{ github.base_ref }}" ]; then
+            CHANGED="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" || true)"
+          else
+            CHANGED="$(git diff --name-only HEAD~1 HEAD || true)"
+          fi
+          MATCHED=""
+          for file in $CHANGED; do
+            case "$file" in
+              *values-*strings.xml)
+                echo "$file was changed"
+                MATCHED="$MATCHED $file"
+                echo "should-run=true" >> "$GITHUB_OUTPUT"
+                ;;
+            esac
           done
-          echo "files=$CHANGEDFILES" >> $GITHUB_OUTPUT 
+          echo "files=$(echo "$MATCHED" | xargs)" >> "$GITHUB_OUTPUT"
 
   checkTranslations:
     runs-on: ubuntu-latest
@@ -46,14 +49,14 @@ jobs:
           pip3 install alt-profanity-check
           chmod +x ./scripts/checkProfanity.py
           chmod +x ./scripts/generateFilelist.sh
-          FILE_LIST="${{needs.string-change-verification.outputs.files}}"
+          FILE_LIST="${{ needs.string-change-verification.outputs.files }}"
           SIZE=$(echo "$FILE_LIST" | awk '{print NF}')
           if [ "$SIZE" -ne 1 ]; then
-            echo "Only pass the amount of commits and one translation file! You passed: $SIZE"
+            echo "Only pass one translation file! You passed: $SIZE"
             exit 1
           fi
-          TRANSLATIONS=$(./scripts/generateFilelist.sh ${{ github.event.pull_request.commits }} ${{needs.string-change-verification.outputs.files}})
-          echo "TRANSLATIONS=$TRANSLATIONS" >> $GITHUB_OUTPUT
+          TRANSLATIONS=$(./scripts/generateFilelist.sh ${{ github.event.pull_request.commits }} ${{ needs.string-change-verification.outputs.files }})
+          echo "TRANSLATIONS=$TRANSLATIONS" >> "$GITHUB_OUTPUT"
         shell: sh
       - uses: fabasoad/translation-action@main
         id: google-translate
@@ -82,4 +85,3 @@ jobs:
             exit 1
           fi
         shell: sh
-            
