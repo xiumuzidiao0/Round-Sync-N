@@ -28,11 +28,16 @@
 -dontwarn okhttp3.internal.platform.ConscryptPlatform
 
 # Keep JSON / reflection models and native / rclone boundaries
+-keepattributes *Annotation*, InnerClasses
 -keep class ca.pkay.rcloneexplorer.RcloneRcd { *; }
 -keep class ca.pkay.rcloneexplorer.RcloneRcd$* { *; }
 -keep class ca.pkay.rcloneexplorer.util.Rfc3339Deserializer { *; }
 -keep class ca.pkay.rcloneexplorer.Items.** { *; }
 -keep class ca.pkay.rcloneexplorer.rclone.** { *; }
+-keep class ca.pkay.rcloneexplorer.DualPane.PaneBookmark { *; }
+-keep class ca.pkay.rcloneexplorer.DualPane.PaneBookmark$* { *; }
+-keep class ca.pkay.rcloneexplorer.DualPane.SavedPaneLocation { *; }
+-keep class ca.pkay.rcloneexplorer.DualPane.SavedPaneLocation$* { *; }
 
 
 -dontwarn org.bouncycastle.jsse.BCSSLParameters

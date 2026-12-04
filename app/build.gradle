@@ -9,8 +9,8 @@ android {
             if (envKeystore != null && !envKeystore.isEmpty()) {
                 storeFile file(envKeystore)
                 storePassword System.getenv("KEYSTORE_PASSWORD")
-                keyAlias System.getenv("KEY_ALIAS") ?: 'roundsyncn'
-                keyPassword System.getenv("KEY_PASSWORD")
+                keyAlias((System.getenv("KEY_ALIAS") ?: "").trim() ?: 'roundsyncn')
+                keyPassword((System.getenv("KEY_PASSWORD") ?: "").trim() ?: System.getenv("KEYSTORE_PASSWORD"))
             } else {
                 keyAlias 'fdroid'
                 storeFile file('.config/android/roundsync.keystore')
