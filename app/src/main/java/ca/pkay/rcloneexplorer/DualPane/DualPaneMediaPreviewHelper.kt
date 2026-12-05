@@ -14,6 +14,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import ca.pkay.rcloneexplorer.Items.RemoteItem
+import ca.pkay.rcloneexplorer.Preview.FilePreviewClassifier
+import ca.pkay.rcloneexplorer.Preview.FilePreviewLauncher
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.Services.StreamingService
 import ca.pkay.rcloneexplorer.util.ActivityHelper
@@ -103,7 +105,8 @@ object DualPaneMediaPreviewHelper {
         remote: RemoteItem,
         entry: PaneEntry.Item,
         ioExecutor: ExecutorService,
-        mainHandler: Handler
+        mainHandler: Handler,
+        useBuiltInPreview: Boolean = true
     ) {
         val cancelled = AtomicBoolean(false)
         val serveIntent = Intent(activity, StreamingService::class.java)
@@ -181,14 +184,26 @@ object DualPaneMediaPreviewHelper {
                     Toasty.error(activity, activity.getString(R.string.streaming_task_failed), Toast.LENGTH_LONG, true).show()
                     return@post
                 }
-                try {
-                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(streamUri, resolveStreamMimeType(entry.name, entry.mimeType))
+                if (useBuiltInPreview) {
+                    FilePreviewLauncher.openStream(
+                        context = activity,
+                        streamUrl = streamUri.toString(),
+                        displayName = entry.name,
+                        mimeType = entry.mimeType,
+                        fileSize = entry.size,
+                        ownsStreamingService = true
+                    )
+                } else {
+                    val launched = FilePreviewLauncher.openStreamWithExternalApp(
+                        context = activity,
+                        streamUrl = streamUri.toString(),
+                        displayName = entry.name,
+                        mimeType = entry.mimeType,
+                        forceChooser = true
+                    )
+                    if (!launched) {
+                        activity.stopService(Intent(activity, StreamingService::class.java))
                     }
-                    activity.startActivity(viewIntent)
-                } catch (_: Exception) {
-                    activity.stopService(Intent(activity, StreamingService::class.java))
-                    Toasty.info(activity, activity.getString(R.string.dual_pane_no_app_to_open), Toast.LENGTH_SHORT, true).show()
                 }
             }
         }

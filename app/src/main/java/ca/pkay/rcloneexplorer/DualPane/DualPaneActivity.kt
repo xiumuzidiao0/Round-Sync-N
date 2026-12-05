@@ -37,6 +37,10 @@ import ca.pkay.rcloneexplorer.BuildConfig
 import ca.pkay.rcloneexplorer.Dialogs.FilePropertiesDialog
 import ca.pkay.rcloneexplorer.Dialogs.LinkDialog
 import ca.pkay.rcloneexplorer.Items.FileItem
+import ca.pkay.rcloneexplorer.Items.RemoteItem
+import ca.pkay.rcloneexplorer.Preview.FilePreviewClassifier
+import ca.pkay.rcloneexplorer.Preview.FilePreviewLauncher
+import ca.pkay.rcloneexplorer.Preview.FilePreviewType
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.Rclone
 import ca.pkay.rcloneexplorer.util.ActivityHelper
@@ -48,6 +52,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * MT-Manager-inspired dual-pane file manager supporting Local <-> Local, Local <-> Remote,
@@ -1329,101 +1334,134 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
 
     private fun openFileEntry(location: PaneLocation, entry: PaneEntry.Item, forceChooser: Boolean) {
         if (entry.isDir) return
+        val previewType = FilePreviewClassifier.classify(entry.name, entry.mimeType)
         when (val src = location.source) {
             is PaneSource.Local -> {
                 val file = entry.rawLocalFile ?: File(entry.path)
-                if (!forceChooser && DualPaneMediaPreviewHelper.isPreviewableText(entry.name, entry.mimeType, entry.size)) {
-                    DualPaneMediaPreviewHelper.showTextPreviewDialog(
-                        activity = this,
-                        title = entry.name,
-                        file = file,
-                        onOpenExternally = { launchViewIntent(file, entry.mimeType, forceChooser = true) },
-                        ioExecutor = ioExecutor,
-                        mainHandler = mainHandler
-                    )
+                if (forceChooser) {
+                    FilePreviewLauncher.openWithExternalApp(this, file, entry.mimeType, forceChooser = true)
+                } else if (previewType != FilePreviewType.UNSUPPORTED) {
+                    FilePreviewLauncher.openLocal(this, file, entry.name, entry.mimeType)
                 } else {
-                    launchViewIntent(file, entry.mimeType, forceChooser)
+                    FilePreviewLauncher.showUnsupportedFormatDialog(
+                        activity = this,
+                        fileName = entry.name,
+                        mimeType = entry.mimeType,
+                        sizeBytes = entry.size,
+                        isRemote = false,
+                        onOpenExternal = {
+                            FilePreviewLauncher.openWithExternalApp(this, file, entry.mimeType, forceChooser = true)
+                        },
+                        onTryTextPreview = {
+                            FilePreviewLauncher.openLocal(this, file, entry.name, entry.mimeType, FilePreviewType.TEXT)
+                        }
+                    )
                 }
             }
             is PaneSource.Remote -> {
-                if (!forceChooser && DualPaneMediaPreviewHelper.isStreamableMedia(entry.name, entry.mimeType)) {
+                if (forceChooser) {
+                    downloadRemoteForPreview(location, src.remoteItem, entry) { localFile ->
+                        FilePreviewLauncher.openWithExternalApp(this, localFile, entry.mimeType, forceChooser = true)
+                    }
+                    return
+                }
+                if (previewType == FilePreviewType.VIDEO || previewType == FilePreviewType.AUDIO) {
                     DualPaneMediaPreviewHelper.startRemoteStream(
                         activity = this,
                         remote = src.remoteItem,
                         entry = entry,
                         ioExecutor = ioExecutor,
-                        mainHandler = mainHandler
+                        mainHandler = mainHandler,
+                        useBuiltInPreview = true
                     )
                     return
                 }
-                Toasty.info(
-                    this,
-                    getString(R.string.dual_pane_downloading_preview, entry.name),
-                    Toast.LENGTH_SHORT,
-                    true
-                ).show()
-                ioExecutor.execute {
-                    val cacheRoot = File(externalCacheDir ?: cacheDir, "dual_pane_preview")
-                    if (!cacheRoot.exists()) cacheRoot.mkdirs()
-                    val localFile = File(cacheRoot, entry.name)
-                    val localPrefix = repository.getLocalRemotePrefix(src.remoteItem)
-                    val srcSpec = DualPanePathResolver.toRcloneSpec(location, entry, localPrefix)
-                    val proc = Rclone(this).crossTransfer(
-                        srcSpec,
-                        localFile.absolutePath,
-                        false,
-                        false,
-                        emptyList()
-                    )
-                    val ok = if (proc != null) {
-                        try {
-                            proc.waitFor() == 0 && localFile.exists()
-                        } catch (_: InterruptedException) {
-                            proc.destroy()
-                            false
-                        }
-                    } else {
-                        false
+                if (previewType != FilePreviewType.UNSUPPORTED) {
+                    downloadRemoteForPreview(location, src.remoteItem, entry) { localFile ->
+                        FilePreviewLauncher.openLocal(this, localFile, entry.name, entry.mimeType)
                     }
-                    mainHandler.post {
-                        if (ok) {
-                            if (!forceChooser && DualPaneMediaPreviewHelper.isPreviewableText(entry.name, entry.mimeType, localFile.length())) {
-                                DualPaneMediaPreviewHelper.showTextPreviewDialog(
-                                    activity = this,
-                                    title = entry.name,
-                                    file = localFile,
-                                    onOpenExternally = { launchViewIntent(localFile, entry.mimeType, forceChooser = true) },
-                                    ioExecutor = ioExecutor,
-                                    mainHandler = mainHandler
-                                )
-                            } else {
-                                launchViewIntent(localFile, entry.mimeType, forceChooser)
+                } else {
+                    FilePreviewLauncher.showUnsupportedFormatDialog(
+                        activity = this,
+                        fileName = entry.name,
+                        mimeType = entry.mimeType,
+                        sizeBytes = entry.size,
+                        isRemote = true,
+                        onOpenExternal = {
+                            downloadRemoteForPreview(location, src.remoteItem, entry) { localFile ->
+                                FilePreviewLauncher.openWithExternalApp(this, localFile, entry.mimeType, forceChooser = true)
                             }
-                        } else {
-                            Toasty.error(this, getString(R.string.dual_pane_operation_failed), Toast.LENGTH_SHORT, true).show()
+                        },
+                        onTryTextPreview = {
+                            downloadRemoteForPreview(location, src.remoteItem, entry) { localFile ->
+                                FilePreviewLauncher.openLocal(this, localFile, entry.name, entry.mimeType, FilePreviewType.TEXT)
+                            }
                         }
-                    }
+                    )
                 }
             }
         }
     }
 
-    private fun launchViewIntent(file: File, mimeType: String, forceChooser: Boolean) {
-        try {
-            val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
-            val resolvedMime = if (mimeType.isBlank() || mimeType == "application/octet-stream") "*/*" else mimeType
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, resolvedMime)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun downloadRemoteForPreview(
+        location: PaneLocation,
+        remote: RemoteItem,
+        entry: PaneEntry.Item,
+        onReady: (File) -> Unit
+    ) {
+        val cancelled = AtomicBoolean(false)
+        var activeProc: Process? = null
+        val progressDialog = MaterialAlertDialogBuilder(this, R.style.RoundedCornersDialog)
+            .setTitle(entry.name)
+            .setMessage(getString(R.string.dual_pane_downloading_preview, entry.name))
+            .setCancelable(true)
+            .setNegativeButton(R.string.cancel) { _, _ ->
+                cancelled.set(true)
+                activeProc?.destroy()
             }
-            val finalIntent = if (forceChooser) {
-                Intent.createChooser(intent, getString(R.string.open_as))
+            .setOnCancelListener {
+                cancelled.set(true)
+                activeProc?.destroy()
+            }
+            .create()
+        progressDialog.show()
+
+        ioExecutor.execute {
+            val cacheRoot = File(externalCacheDir ?: cacheDir, "dual_pane_preview")
+            if (!cacheRoot.exists()) cacheRoot.mkdirs()
+            val safeName = entry.name.substringAfterLast('/').ifBlank { "preview_file" }
+            val localFile = File(cacheRoot, safeName)
+            val localPrefix = repository.getLocalRemotePrefix(remote)
+            val srcSpec = DualPanePathResolver.toRcloneSpec(location, entry, localPrefix)
+            val proc = Rclone(this).crossTransfer(
+                srcSpec,
+                localFile.absolutePath,
+                false,
+                false,
+                emptyList()
+            )
+            activeProc = proc
+            val ok = if (proc != null) {
+                try {
+                    proc.waitFor() == 0 && localFile.exists()
+                } catch (_: InterruptedException) {
+                    proc.destroy()
+                    false
+                }
             } else {
-                intent
+                false
             }
-            startActivity(finalIntent)
-        } catch (_: Exception) {
-            Toasty.info(this, getString(R.string.dual_pane_no_app_to_open), Toast.LENGTH_SHORT, true).show()
+            mainHandler.post {
+                if (progressDialog.isShowing) {
+                    progressDialog.dismiss()
+                }
+                if (cancelled.get() || isFinishing || isDestroyed) return@post
+                if (ok) {
+                    onReady(localFile)
+                } else {
+                    Toasty.error(this, getString(R.string.dual_pane_operation_failed), Toast.LENGTH_SHORT, true).show()
+                }
+            }
         }
     }
 

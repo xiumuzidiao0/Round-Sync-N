@@ -87,6 +87,9 @@ import ca.pkay.rcloneexplorer.Items.Task;
 import ca.pkay.rcloneexplorer.R;
 import ca.pkay.rcloneexplorer.Rclone;
 import ca.pkay.rcloneexplorer.RecyclerViewAdapters.FileExplorerRecyclerViewAdapter;
+import ca.pkay.rcloneexplorer.Preview.FilePreviewClassifier;
+import ca.pkay.rcloneexplorer.Preview.FilePreviewLauncher;
+import ca.pkay.rcloneexplorer.Preview.FilePreviewType;
 import ca.pkay.rcloneexplorer.RemoteConfig.SmbConfigUtils;
 import ca.pkay.rcloneexplorer.Services.StreamingService;
 import ca.pkay.rcloneexplorer.Services.ThumbnailsLoadingService;
@@ -1237,13 +1240,25 @@ public class FileExplorerFragment extends Fragment implements   FileExplorerRecy
 
     @Override
     public void onFileClicked(FileItem fileItem) {
-        String type = fileItem.getMimeType();
-        if (type.startsWith("video/") || type.startsWith("audio/")) {
-            // stream video or audio
-            streamFileAsync(fileItem, STREAM_DEFAULT);
+        FilePreviewType previewType = FilePreviewClassifier.classify(fileItem.getName(), fileItem.getMimeType());
+        if (previewType == FilePreviewType.VIDEO || previewType == FilePreviewType.AUDIO) {
+            streamFileAsync(fileItem, STREAM_PREVIEW_INTERNAL);
+        } else if (previewType != FilePreviewType.UNSUPPORTED) {
+            downloadAndOpenAsync(fileItem, OPEN_AS_PREVIEW_INTERNAL);
         } else {
-            // download and open
-            downloadAndOpenAsync(fileItem, OPEN_AS_DEFAULT);
+            Activity activity = getActivity();
+            if (activity == null) {
+                return;
+            }
+            FilePreviewLauncher.showUnsupportedFormatDialog(
+                    activity,
+                    fileItem.getName(),
+                    fileItem.getMimeType(),
+                    fileItem.getSize(),
+                    true,
+                    () -> downloadAndOpenAsync(fileItem, OPEN_AS_EXTERNAL_CHOOSER),
+                    () -> downloadAndOpenAsync(fileItem, OPEN_AS_FORCE_TEXT_PREVIEW)
+            );
         }
     }
 
@@ -1676,9 +1691,13 @@ public class FileExplorerFragment extends Fragment implements   FileExplorerRecy
     private static final int OPEN_AS_DEFAULT = -1;
     private static final int OPEN_AS_TEXT = 1;
     private static final int OPEN_AS_IMAGE = 2;
+    private static final int OPEN_AS_PREVIEW_INTERNAL = 3;
+    private static final int OPEN_AS_EXTERNAL_CHOOSER = 4;
+    private static final int OPEN_AS_FORCE_TEXT_PREVIEW = 5;
     private static final int STREAM_DEFAULT = -1;
     private static final int STREAM_AS_VIDEO = 0;
     private static final int STREAM_AS_AUDIO = 1;
+    private static final int STREAM_PREVIEW_INTERNAL = 2;
 
     private Future<?> trackFuture(Future<?> future) {
         activeFutures.add(future);
@@ -1882,7 +1901,20 @@ public class FileExplorerFragment extends Fragment implements   FileExplorerRecy
                     FLog.e(TAG, "Cannot provide file %s using dead context", fileLocation);
                     return;
                 }
-                Uri sharedFileUri = FileProvider.getUriForFile(context, BuildConfig.APPLICATION_ID + ".fileprovider", new File(fileLocation));
+                File downloadedFile = new File(fileLocation);
+                if (openAs == OPEN_AS_PREVIEW_INTERNAL) {
+                    FilePreviewLauncher.openLocal(context, downloadedFile, fileItem.getName(), mimeType);
+                    return;
+                }
+                if (openAs == OPEN_AS_FORCE_TEXT_PREVIEW) {
+                    FilePreviewLauncher.openLocal(context, downloadedFile, fileItem.getName(), mimeType, FilePreviewType.TEXT);
+                    return;
+                }
+                if (openAs == OPEN_AS_EXTERNAL_CHOOSER) {
+                    FilePreviewLauncher.openWithExternalApp(context, downloadedFile, mimeType, true);
+                    return;
+                }
+                Uri sharedFileUri = FileProvider.getUriForFile(context, BuildConfig.APPLICATION_ID + ".fileprovider", downloadedFile);
                 Intent intent = new Intent(Intent.ACTION_VIEW, sharedFileUri);
 
                 if (openAs == OPEN_AS_TEXT) {
@@ -1994,7 +2026,18 @@ public class FileExplorerFragment extends Fragment implements   FileExplorerRecy
                     if (null == activity) {
                         return;
                     }
-                    tryStartActivityForResult(activity, intent, STREAMING_INTENT_RESULT);
+                    if (openAs == STREAM_PREVIEW_INTERNAL) {
+                        FilePreviewLauncher.openStream(
+                                activity,
+                                uri.toString(),
+                                fileItem.getName(),
+                                fileItem.getMimeType(),
+                                fileItem.getSize(),
+                                true
+                        );
+                    } else {
+                        tryStartActivityForResult(activity, intent, STREAMING_INTENT_RESULT);
+                    }
                 } else if (context != null) {
                     Toasty.error(context, getString(R.string.streaming_task_failed), Toast.LENGTH_LONG, true).show();
                     context.stopService(serveIntent);

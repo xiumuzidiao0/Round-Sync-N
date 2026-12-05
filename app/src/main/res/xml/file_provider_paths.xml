@@ -2,4 +2,6 @@
     xmlns:android="http://schemas.android.com/apk/res/android">
     <external-cache-path name="cache" path="/"/>
     <cache-path name="internal-cache" path="report/" />
+    <cache-path name="internal-cache-all" path="." />
+    <external-path name="external-files" path="." />
 </paths>

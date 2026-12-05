@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_preview_open_external"
+        android:icon="@drawable/ic_open_in_new"
+        android:title="@string/file_preview_open_other_app"
+        app:showAsAction="always" />
+
+    <item
+        android:id="@+id/action_preview_share"
+        android:icon="@drawable/ic_preview_share_24"
+        android:title="@string/file_preview_share"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_preview_toggle_markdown"
+        android:title="@string/file_preview_toggle_source"
+        android:visible="false"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_preview_toggle_wrap"
+        android:title="@string/file_preview_toggle_wrap"
+        android:visible="false"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_preview_copy"
+        android:title="@string/dual_pane_copy_content"
+        android:visible="false"
+        app:showAsAction="never" />
+</menu>
