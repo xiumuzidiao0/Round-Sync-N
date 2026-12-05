@@ -38,6 +38,7 @@
 -keep class ca.pkay.rcloneexplorer.DualPane.PaneBookmark$* { *; }
 -keep class ca.pkay.rcloneexplorer.DualPane.SavedPaneLocation { *; }
 -keep class ca.pkay.rcloneexplorer.DualPane.SavedPaneLocation$* { *; }
+-keepclassmembers enum ca.pkay.rcloneexplorer.Preview.FilePreviewType { *; }
 
 
 -dontwarn org.bouncycastle.jsse.BCSSLParameters

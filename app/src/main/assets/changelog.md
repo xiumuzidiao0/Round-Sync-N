@@ -1,3 +1,16 @@
+### 2.5.7
+* **New:** Built-in full-screen file previewer (`FilePreviewActivity`) for common formats across both single-pane and dual-pane file managers:
+  * **Images** (`jpg/png/webp/gif/bmp/heic/avif`) with pinch-to-zoom, double-tap zoom, drag pan, and safe downsampling
+  * **PDF** documents via native `PdfRenderer` with lazy paging and encrypted-PDF external fallback
+  * **Markdown** rendered/raw toggle and **Text/Code/Log** preview with automatic UTF-8 / UTF-16 / GB18030 Chinese encoding detection, copy, and word-wrap toggle
+  * **Video & Audio** built-in playback for both local files and remote HTTP streams with seamless external-player handoff
+  * **ZIP / JAR / APK / EPUB** archive contents viewer
+* **New:** Unsupported-format confirmation dialog offering system app chooser (with optional text preview fallback for small files) before downloading large remote files
+* **Improved:** Streamlined About screen with a clean Current Maintainer card (`xiumuzidiao0`) and a consolidated Upstream Credits card
+* **Fix:** Added `<external-path>` and `<root-path>` to `FileProvider` for local & SD card external handoff, and cleared read-only cache collisions before re-downloading previews
+
+***
+
 ### 2.5.6-N (Round Sync N Community Fork)
 * **New:** MT-style dual-pane file manager with swipe-range multi-select, draggable split divider, remote HTTP media streaming, lightweight text preview, and recursive folder compare
 * **New:** Cross-storage quick backup creation, native Cloud-to-Cloud task editing, `--bwlimit` throttling, and DB v8 task execution statistics
