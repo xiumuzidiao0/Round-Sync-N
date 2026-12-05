@@ -1431,6 +1431,10 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
             if (!cacheRoot.exists()) cacheRoot.mkdirs()
             val safeName = entry.name.substringAfterLast('/').ifBlank { "preview_file" }
             val localFile = File(cacheRoot, safeName)
+            if (localFile.exists()) {
+                localFile.setWritable(true)
+                localFile.delete()
+            }
             val localPrefix = repository.getLocalRemotePrefix(remote)
             val srcSpec = DualPanePathResolver.toRcloneSpec(location, entry, localPrefix)
             val proc = Rclone(this).crossTransfer(

@@ -1867,6 +1867,13 @@ public class FileExplorerFragment extends Fragment implements   FileExplorerRecy
             }
             String saveLocation = extCacheDirs[0].getAbsolutePath();
             String fileLocation = saveLocation + "/" + fileItem.getName();
+            File existingFile = new File(fileLocation);
+            if (existingFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                existingFile.setWritable(true);
+                //noinspection ResultOfMethodCallIgnored
+                existingFile.delete();
+            }
 
             Process process = rclone.downloadFile(remote, fileItem, saveLocation);
             processRef[0] = process;

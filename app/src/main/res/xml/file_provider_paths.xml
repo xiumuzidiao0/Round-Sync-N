@@ -4,4 +4,5 @@
     <cache-path name="internal-cache" path="report/" />
     <cache-path name="internal-cache-all" path="." />
     <external-path name="external-files" path="." />
+    <root-path name="root-storage" path="." />
 </paths>

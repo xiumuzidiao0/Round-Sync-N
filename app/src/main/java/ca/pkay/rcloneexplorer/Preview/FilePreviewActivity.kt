@@ -43,6 +43,7 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.load.engine.GlideException
+import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy
 import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
 import com.google.android.material.button.MaterialButton
@@ -373,6 +374,8 @@ class FilePreviewActivity : AppCompatActivity() {
         showLoading(true)
         Glide.with(this)
             .load(file)
+            .downsample(DownsampleStrategy.CENTER_INSIDE)
+            .override(2048, 2048)
             .diskCacheStrategy(DiskCacheStrategy.NONE)
             .skipMemoryCache(true)
             .listener(object : RequestListener<Drawable> {
@@ -681,10 +684,13 @@ class FilePreviewActivity : AppCompatActivity() {
             if (!audioPrepared) return@setOnClickListener
             if (mp.isPlaying) {
                 mp.pause()
+                mainHandler.removeCallbacks(audioProgressUpdater)
                 audioPlayPause.setImageResource(R.drawable.ic_preview_play_24)
             } else {
                 mp.start()
                 audioPlayPause.setImageResource(R.drawable.ic_preview_pause_24)
+                mainHandler.removeCallbacks(audioProgressUpdater)
+                mainHandler.post(audioProgressUpdater)
             }
         }
 
@@ -848,6 +854,7 @@ class FilePreviewActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        mainHandler.removeCallbacks(audioProgressUpdater)
         if (videoView.isPlaying) {
             videoView.pause()
         }
