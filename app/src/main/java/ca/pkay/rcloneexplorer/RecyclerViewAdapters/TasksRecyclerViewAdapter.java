@@ -38,6 +38,7 @@ import ca.pkay.rcloneexplorer.Items.Task;
 import ca.pkay.rcloneexplorer.R;
 import ca.pkay.rcloneexplorer.Services.EventTriggerCoordinator;
 import ca.pkay.rcloneexplorer.util.BisyncStateHelper;
+import ca.pkay.rcloneexplorer.util.TaskDryRunPreviewHelper;
 import ca.pkay.rcloneexplorer.util.TaskStatsFormatter;
 import ca.pkay.rcloneexplorer.workmanager.SyncManager;
 import es.dmoral.toasty.Toasty;
@@ -212,7 +213,7 @@ public class TasksRecyclerViewAdapter extends RecyclerView.Adapter<TasksRecycler
                     startTask(task);
                     break;
                 case R.id.action_dry_run_task:
-                    new SyncManager(context).queue(task.getId(), true, false);
+                    TaskDryRunPreviewHelper.runInteractiveDryRun(context, task);
                     break;
                 case R.id.action_force_resync_task:
                     new SyncManager(context).queue(task.getId(), false, true);

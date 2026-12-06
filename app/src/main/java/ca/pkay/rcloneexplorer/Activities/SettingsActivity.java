@@ -38,6 +38,7 @@ public class SettingsActivity extends AppCompatActivity implements SettingsFragm
         super.onCreate(savedInstanceState);
         ActivityHelper.applyTheme(this);
         setContentView(R.layout.activity_settings);
+        ca.pkay.rcloneexplorer.util.EdgeToEdgeHelper.enable(this);
         Toolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
         ActionBar actionBar = getSupportActionBar();

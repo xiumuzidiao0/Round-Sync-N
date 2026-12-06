@@ -134,6 +134,7 @@ public class MainActivity extends AppCompatActivity
         drawerPinnedRemoteIds = new HashMap<>();
         availableDrawerPinnedRemoteId = 2;
         setContentView(R.layout.activity_main);
+        ca.pkay.rcloneexplorer.util.EdgeToEdgeHelper.enable(this);
         Toolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
         View rootLayout = findViewById(R.id.drawer_layout);
@@ -229,6 +230,7 @@ public class MainActivity extends AppCompatActivity
         TriggerService triggerService = new TriggerService(context);
         triggerService.queueTrigger();
 
+        ca.pkay.rcloneexplorer.Preview.PreviewCacheManager.autoPruneAsync(this);
         (new UpdateChecker(this)).schedule();
     }
 

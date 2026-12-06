@@ -33,41 +33,86 @@
                 app:layout_constraintTop_toTopOf="parent"
                 tools:src="@drawable/ic_cloud" />
 
-            <TextView
-                android:id="@+id/remoteName"
+            <LinearLayout
+                android:id="@+id/remoteInfoContainer"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif"
-                android:maxLines="1"
-                android:textAppearance="?attr/textAppearanceListItem"
-                android:textSize="16sp"
+                android:layout_marginEnd="6dp"
+                android:orientation="vertical"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toStartOf="@id/pin_icon"
                 app:layout_constraintStart_toEndOf="@id/remoteIcon"
-                app:layout_constraintTop_toTopOf="parent"
-                tools:text="Google Drive" />
+                app:layout_constraintTop_toTopOf="parent">
+
+                <TextView
+                    android:id="@+id/remoteName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif"
+                    android:maxLines="1"
+                    android:textAppearance="?attr/textAppearanceListItem"
+                    android:textSize="16sp"
+                    tools:text="Google Drive" />
+
+                <TextView
+                    android:id="@+id/remote_quota_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:alpha="0.78"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textSize="11sp"
+                    android:visibility="gone"
+                    tools:text="42.5 GB / 100.0 GB (42%)"
+                    tools:visibility="visible" />
+
+                <ProgressBar
+                    android:id="@+id/remote_quota_bar"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="4dp"
+                    android:layout_marginTop="4dp"
+                    android:max="100"
+                    android:visibility="gone"
+                    tools:progress="42"
+                    tools:visibility="visible" />
+            </LinearLayout>
 
             <ImageView
                 android:id="@+id/pin_icon"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
+                android:importantForAccessibility="no"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
                 android:rotation="40"
                 android:src="@drawable/ic_pin"
                 android:visibility="invisible"
                 app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toStartOf="@id/remote_options"
+                app:layout_constraintEnd_toStartOf="@id/remote_open_dual_pane"
                 app:layout_constraintTop_toTopOf="parent"
                 tools:visibility="visible" />
+
+            <ImageButton
+                android:id="@+id/remote_open_dual_pane"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?selectableItemBackgroundBorderless"
+                android:contentDescription="@string/remote_open_in_dual_pane"
+                android:padding="6dp"
+                android:src="@drawable/ic_dual_pane_24"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toStartOf="@id/remote_options"
+                app:layout_constraintTop_toTopOf="parent" />
 
             <ImageButton
                 android:id="@+id/remote_options"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="?selectableItemBackgroundBorderless"
+                android:contentDescription="@string/file_options_content_description"
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
                 android:src="@drawable/ic_more_vert"

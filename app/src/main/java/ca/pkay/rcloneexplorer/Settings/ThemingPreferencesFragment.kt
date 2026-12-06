@@ -1,11 +1,12 @@
 package ca.pkay.rcloneexplorer.Settings
 
-import android.app.Activity
 import android.content.SharedPreferences
 import android.os.Bundle
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
+import androidx.preference.SwitchPreferenceCompat
 import ca.pkay.rcloneexplorer.R
+import com.google.android.material.color.DynamicColors
 
 class ThemingPreferencesFragment : PreferenceFragmentCompat(),
     SharedPreferences.OnSharedPreferenceChangeListener {
@@ -20,19 +21,35 @@ class ThemingPreferencesFragment : PreferenceFragmentCompat(),
         val new = getString(R.string.pref_key_theme)
         val old = getString(R.string.pref_key_theme_old)
 
-        if(sharedPreferences.contains(old)) {
+        if (sharedPreferences.contains(old)) {
             sharedPreferences.edit()
                 .putString(new, sharedPreferences.getString(new, "0"))
                 .remove(old)
                 .apply()
         }
 
+        val dynamicPref = findPreference<SwitchPreferenceCompat>(getString(R.string.pref_key_dynamic_colors))
+        if (dynamicPref != null && !DynamicColors.isDynamicColorAvailable()) {
+            dynamicPref.isVisible = false
+        }
+
         sharedPreferences.registerOnSharedPreferenceChangeListener(this)
     }
 
+    override fun onDestroy() {
+        if (::sharedPreferences.isInitialized) {
+            sharedPreferences.unregisterOnSharedPreferenceChangeListener(this)
+        }
+        super.onDestroy()
+    }
+
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-        if(key == activity?.getString(R.string.pref_key_theme)) {
-            requireActivity().recreate()
+        val host = activity ?: return
+        if (key == host.getString(R.string.pref_key_theme) ||
+            key == host.getString(R.string.pref_key_dynamic_colors) ||
+            key == host.getString(R.string.pref_key_amoled_dark)
+        ) {
+            host.recreate()
         }
     }
 

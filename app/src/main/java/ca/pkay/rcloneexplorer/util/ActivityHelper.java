@@ -21,6 +21,7 @@ import androidx.fragment.app.Fragment;
 import androidx.preference.PreferenceManager;
 
 import ca.pkay.rcloneexplorer.R;
+import com.google.android.material.color.DynamicColors;
 import es.dmoral.toasty.Toasty;
 
 public class ActivityHelper {
@@ -101,6 +102,15 @@ public class ActivityHelper {
 
     public static void applyTheme(Activity activity) {
         applyDarkMode(activity);
+        android.content.SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(activity);
+        boolean useDynamic = prefs.getBoolean(activity.getString(R.string.pref_key_dynamic_colors), false);
+        if (useDynamic && DynamicColors.isDynamicColorAvailable()) {
+            DynamicColors.applyToActivityIfAvailable(activity);
+        }
+        boolean useAmoled = prefs.getBoolean(activity.getString(R.string.pref_key_amoled_dark), false);
+        if (useAmoled && isDarkTheme(activity)) {
+            activity.getTheme().applyStyle(R.style.ThemeOverlay_RoundSyncN_AmoledBlack, true);
+        }
     }
 
     public static boolean isDarkTheme(Context context) {
