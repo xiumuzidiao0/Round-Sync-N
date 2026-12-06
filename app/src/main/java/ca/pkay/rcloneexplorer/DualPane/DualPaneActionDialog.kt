@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import ca.pkay.rcloneexplorer.Preview.ZipArchiveHelper
 import ca.pkay.rcloneexplorer.R
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -34,6 +35,8 @@ object DualPaneActionDialog {
         fun onAddBookmark(entry: PaneEntry.Item?)
         fun onCompareFolders(selectedFolder: PaneEntry.Item?)
         fun onCopyEntryPath(entry: PaneEntry.Item)
+        fun onExtractZip(entry: PaneEntry.Item)
+        fun onCalculateFolderSize(entries: List<PaneEntry.Item>)
     }
 
     fun show(
@@ -207,6 +210,27 @@ object DualPaneActionDialog {
             copyPathBtn.setOnClickListener {
                 dialog.dismiss()
                 callbacks.onCopyEntryPath(primaryEntry)
+            }
+        }
+
+        // Row 7: Extract ZIP | Folder Size
+        val extractZipBtn = view.findViewById<View>(R.id.dp_act_extract_zip)
+        val canExtractZip = isSingleFile && ZipArchiveHelper.isExtractableZip(primaryEntry.name)
+        setActionEnabled(extractZipBtn, canExtractZip)
+        if (canExtractZip) {
+            extractZipBtn.setOnClickListener {
+                dialog.dismiss()
+                callbacks.onExtractZip(primaryEntry)
+            }
+        }
+
+        val folderSizeBtn = view.findViewById<View>(R.id.dp_act_folder_size)
+        val canCalcSize = isSingleDir || entries.size > 1
+        setActionEnabled(folderSizeBtn, canCalcSize)
+        if (canCalcSize) {
+            folderSizeBtn.setOnClickListener {
+                dialog.dismiss()
+                callbacks.onCalculateFolderSize(entries)
             }
         }
 

@@ -1348,6 +1348,33 @@ public class Rclone {
         return stats;
     }
 
+    @Nullable
+    public long[] sizeRemoteSpec(String remoteSpec) {
+        String[] command = createCommand("size", "--json", encodePath(remoteSpec));
+        StringBuilder output = new StringBuilder();
+        try {
+            Process process = getRuntimeProcess(command, getRcloneEnv());
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    output.append(line);
+                }
+            }
+            process.waitFor();
+            if (process.exitValue() != 0) {
+                logErrorOutput(process);
+                return null;
+            }
+            JSONObject obj = new JSONObject(output.toString());
+            long count = obj.optLong("count", 0L);
+            long bytes = obj.optLong("bytes", 0L);
+            return new long[]{count, bytes};
+        } catch (IOException | InterruptedException | JSONException e) {
+            FLog.e(TAG, "sizeRemoteSpec: error", e);
+            return null;
+        }
+    }
+
     public class AboutResult {
         private final long used;
         private final long total;

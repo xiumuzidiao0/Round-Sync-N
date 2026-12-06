@@ -38,6 +38,11 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/action_dp_mirror_pane"
+        android:title="@string/dual_pane_mirror_to_other"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_dp_swap_panes"
         android:title="@string/dual_pane_swap_panes"
         app:showAsAction="never" />

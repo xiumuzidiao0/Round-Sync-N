@@ -30,6 +30,74 @@ class PaneStorageRepository(private val context: Context) {
         )
     }
 
+    data class FolderStats(
+        val totalBytes: Long,
+        val fileCount: Long,
+        val folderCount: Long
+    )
+
+    fun computeFolderStats(
+        location: PaneLocation,
+        entries: List<PaneEntry.Item>,
+        isCancelled: () -> Boolean
+    ): Result<FolderStats> {
+        return try {
+            var totalBytes = 0L
+            var fileCount = 0L
+            var folderCount = 0L
+
+            when (val src = location.source) {
+                is PaneSource.Local -> {
+                    fun walk(f: File) {
+                        if (isCancelled()) return
+                        if (f.isDirectory) {
+                            folderCount++
+                            val children = f.listFiles() ?: return
+                            for (child in children) {
+                                walk(child)
+                            }
+                        } else if (f.isFile) {
+                            fileCount++
+                            totalBytes += f.length().coerceAtLeast(0L)
+                        }
+                    }
+                    for (entry in entries) {
+                        if (isCancelled()) break
+                        val f = entry.rawLocalFile ?: File(entry.path)
+                        if (f.isDirectory) {
+                            val children = f.listFiles()
+                            if (children != null) {
+                                for (child in children) walk(child)
+                            }
+                        } else if (f.isFile) {
+                            fileCount++
+                            totalBytes += f.length().coerceAtLeast(0L)
+                        }
+                    }
+                }
+                is PaneSource.Remote -> {
+                    val localPrefix = getLocalRemotePrefix(src.remoteItem)
+                    for (entry in entries) {
+                        if (isCancelled()) break
+                        if (entry.isDir) {
+                            val spec = DualPanePathResolver.toRcloneSpec(location, entry, localPrefix)
+                            val res = rclone.sizeRemoteSpec(spec)
+                                ?: return Result.failure(IllegalStateException("rclone size failed"))
+                            fileCount += res[0]
+                            totalBytes += res[1]
+                        } else {
+                            fileCount++
+                            totalBytes += entry.size.coerceAtLeast(0L)
+                        }
+                    }
+                }
+            }
+            Result.success(FolderStats(totalBytes, fileCount, folderCount))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     fun getLocalVolumes(): List<PaneSource.Local> {
         val result = ArrayList<PaneSource.Local>()
         val seen = HashSet<String>()

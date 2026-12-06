@@ -18,6 +18,12 @@ import es.dmoral.toasty.Toasty
  */
 object DualPaneTransferDialog {
 
+    interface BackgroundCallbacks {
+        fun onMovedToBackground(engine: DualPaneTransferEngine, verbLabel: String)
+        fun onBackgroundProgress(progress: DualPaneTransferProgress)
+        fun onBackgroundFinished(result: DualPaneTransferResult)
+    }
+
     fun show(
         activity: Activity,
         entries: List<PaneEntry.Item>,
@@ -26,6 +32,7 @@ object DualPaneTransferDialog {
         isMove: Boolean,
         singleTargetNameOverride: String? = null,
         targetLocationsPerEntry: List<PaneLocation>? = null,
+        backgroundCallbacks: BackgroundCallbacks? = null,
         onCompleted: (DualPaneTransferResult) -> Unit
     ) {
         val view = LayoutInflater.from(activity).inflate(R.layout.dialog_dual_pane_transfer, null)
@@ -64,6 +71,7 @@ object DualPaneTransferDialog {
             .create()
 
         var started = false
+        var movedToBackground = false
         val engine = DualPaneTransferEngine(activity)
 
         btnSecondary.setOnClickListener {
@@ -104,6 +112,9 @@ object DualPaneTransferDialog {
                 engine.execute(request, object : DualPaneTransferListener {
                     override fun onProgress(progress: DualPaneTransferProgress) {
                         activity.runOnUiThread {
+                            if (movedToBackground) {
+                                backgroundCallbacks?.onBackgroundProgress(progress)
+                            }
                             if (!dialog.isShowing) return@runOnUiThread
                             currentFileTv.text = progress.currentName
                             progressBar.isIndeterminate = progress.percent == 0
@@ -115,6 +126,9 @@ object DualPaneTransferDialog {
 
                     override fun onFinished(result: DualPaneTransferResult) {
                         activity.runOnUiThread {
+                            if (movedToBackground) {
+                                backgroundCallbacks?.onBackgroundFinished(result)
+                            }
                             if (dialog.isShowing) {
                                 dialog.dismiss()
                             }
@@ -155,8 +169,10 @@ object DualPaneTransferDialog {
                     }
                 })
             } else {
-                // Switch to background notification
+                // Switch to background notification + in-app mini progress capsule
+                movedToBackground = true
                 engine.enableBackgroundNotification()
+                backgroundCallbacks?.onMovedToBackground(engine, verbLabel)
                 Toasty.info(
                     activity,
                     activity.getString(R.string.dual_pane_moved_to_background),

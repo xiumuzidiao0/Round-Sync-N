@@ -6,8 +6,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.preference.PreferenceManager
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
+import ca.pkay.rcloneexplorer.Preview.FilePreviewClassifier
+import ca.pkay.rcloneexplorer.Preview.FilePreviewType
 import ca.pkay.rcloneexplorer.R
+import com.bumptech.glide.Glide
 import com.google.android.material.color.MaterialColors
 
 class DualPaneAdapter(
@@ -30,10 +35,46 @@ class DualPaneAdapter(
     private val selectionState = PaneSelectionState()
 
     fun submitEntries(newEntries: List<PaneEntry>) {
+        val oldEntries = ArrayList(entries)
+        val diff = DiffUtil.calculateDiff(EntryDiffCallback(oldEntries, newEntries))
         entries.clear()
         entries.addAll(newEntries)
         selectionState.retainValidKeys(entries)
-        notifyDataSetChanged()
+        diff.dispatchUpdatesTo(this)
+    }
+
+    fun getVisibleItems(): List<PaneEntry.Item> = entries.filterIsInstance<PaneEntry.Item>()
+
+    private class EntryDiffCallback(
+        private val oldList: List<PaneEntry>,
+        private val newList: List<PaneEntry>
+    ) : DiffUtil.Callback() {
+        override fun getOldListSize(): Int = oldList.size
+        override fun getNewListSize(): Int = newList.size
+
+        override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+            val oldItem = oldList[oldItemPosition]
+            val newItem = newList[newItemPosition]
+            if (oldItem is PaneEntry.ParentUp && newItem is PaneEntry.ParentUp) return true
+            if (oldItem is PaneEntry.Item && newItem is PaneEntry.Item) {
+                return oldItem.uniqueKey == newItem.uniqueKey
+            }
+            return false
+        }
+
+        override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+            val oldItem = oldList[oldItemPosition]
+            val newItem = newList[newItemPosition]
+            if (oldItem is PaneEntry.ParentUp && newItem is PaneEntry.ParentUp) return true
+            if (oldItem is PaneEntry.Item && newItem is PaneEntry.Item) {
+                return oldItem.name == newItem.name &&
+                    oldItem.size == newItem.size &&
+                    oldItem.modTimeMillis == newItem.modTimeMillis &&
+                    oldItem.isDir == newItem.isDir &&
+                    oldItem.mimeType == newItem.mimeType
+            }
+            return false
+        }
     }
 
     fun isSwipeablePosition(position: Int): Boolean {
@@ -135,11 +176,15 @@ class DualPaneAdapter(
 
     override fun onViewRecycled(holder: EntryViewHolder) {
         super.onViewRecycled(holder)
+        Glide.with(holder.icon.context).clear(holder.icon)
+        holder.icon.scaleType = ImageView.ScaleType.FIT_CENTER
         holder.itemView.animate().cancel()
         holder.itemView.translationX = 0f
     }
 
     private fun bindParentUp(holder: EntryViewHolder) {
+        Glide.with(holder.icon.context).clear(holder.icon)
+        holder.icon.scaleType = ImageView.ScaleType.FIT_CENTER
         holder.name.text = ".."
         holder.metaRow.visibility = View.GONE
         holder.icon.setImageResource(R.drawable.ic_folder)
@@ -165,7 +210,10 @@ class DualPaneAdapter(
 
         val timeStr = DualPanePathResolver.formatCompactTime(item.modTimeMillis)
         holder.date.text = timeStr
+        val ctx = holder.icon.context
         if (item.isDir) {
+            Glide.with(ctx).clear(holder.icon)
+            holder.icon.scaleType = ImageView.ScaleType.FIT_CENTER
             holder.size.visibility = View.GONE
             holder.icon.setImageResource(R.drawable.ic_folder)
             val tint = MaterialColors.getColor(
@@ -177,13 +225,34 @@ class DualPaneAdapter(
         } else {
             holder.size.visibility = View.VISIBLE
             holder.size.text = DualPanePathResolver.formatHumanSize(item.size)
-            holder.icon.setImageResource(R.drawable.ic_file)
-            val tint = MaterialColors.getColor(
-                holder.icon,
-                com.google.android.material.R.attr.colorOnSurfaceVariant,
-                Color.GRAY
-            )
-            holder.icon.setColorFilter(tint)
+            val localFile = item.rawLocalFile
+            val showThumbs = PreferenceManager.getDefaultSharedPreferences(ctx)
+                .getBoolean(ctx.getString(R.string.pref_key_show_thumbnails), true)
+            val previewType = FilePreviewClassifier.classify(item.name, item.mimeType)
+            val isThumbMedia = showThumbs && localFile != null && localFile.exists() &&
+                (previewType == FilePreviewType.IMAGE || previewType == FilePreviewType.VIDEO)
+
+            if (isThumbMedia) {
+                holder.icon.clearColorFilter()
+                holder.icon.scaleType = ImageView.ScaleType.CENTER_CROP
+                Glide.with(ctx)
+                    .load(localFile)
+                    .override(96, 96)
+                    .centerCrop()
+                    .placeholder(R.drawable.ic_file)
+                    .error(R.drawable.ic_file)
+                    .into(holder.icon)
+            } else {
+                Glide.with(ctx).clear(holder.icon)
+                holder.icon.scaleType = ImageView.ScaleType.FIT_CENTER
+                holder.icon.setImageResource(R.drawable.ic_file)
+                val tint = MaterialColors.getColor(
+                    holder.icon,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    Color.GRAY
+                )
+                holder.icon.setColorFilter(tint)
+            }
         }
 
         bindSelectionVisuals(holder, item)

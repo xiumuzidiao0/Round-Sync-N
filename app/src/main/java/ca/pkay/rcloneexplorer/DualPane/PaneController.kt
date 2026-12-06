@@ -239,6 +239,8 @@ class PaneController(
 
     fun getSelectedEntries(): List<PaneEntry.Item> = adapter.getSelectedEntries()
 
+    fun getVisibleItems(): List<PaneEntry.Item> = adapter.getVisibleItems()
+
     fun getSelectedCount(): Int = adapter.getSelectedCount()
 
     fun getExistingNames(): Set<String> = allItems.mapTo(HashSet()) { it.name }

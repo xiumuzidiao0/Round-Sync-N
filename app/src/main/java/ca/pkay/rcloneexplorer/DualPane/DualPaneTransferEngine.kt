@@ -394,15 +394,25 @@ class DualPaneTransferEngine(context: Context) {
         return sum
     }
 
+    @Volatile
+    private var lastNotificationTimeMs: Long = 0L
+
     private fun dispatchProgress(progress: DualPaneTransferProgress, listener: DualPaneTransferListener) {
         listener.onProgress(progress)
         if (backgroundNotificationMode.get()) {
+            val now = System.currentTimeMillis()
+            if (progress.percent < 100 && now - lastNotificationTimeMs < 450L) {
+                return
+            }
+            lastNotificationTimeMs = now
+            val speedSuffix = if (progress.speedText.isNotBlank()) " · ${progress.speedText}" else ""
             val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_rclone_logo)
-                .setContentTitle(appContext.getString(R.string.dual_pane_transferring_title))
-                .setContentText("${progress.currentName} (${progress.currentIndex}/${progress.totalCount})")
+                .setContentTitle("${appContext.getString(R.string.dual_pane_transferring_title)} (${progress.percent}%)")
+                .setContentText("${progress.currentName} (${progress.currentIndex}/${progress.totalCount})$speedSuffix")
                 .setProgress(100, progress.percent, progress.percent == 0)
                 .setOngoing(true)
+                .setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
             NotificationUtils.createNotification(appContext, notificationId, builder.build())
         }

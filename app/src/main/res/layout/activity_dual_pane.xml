@@ -102,6 +102,55 @@
                     android:src="@drawable/ic_cancel"
                     app:tint="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
+
+            <!-- Mini Background Transfer Progress Capsule (hidden by default) -->
+            <LinearLayout
+                android:id="@+id/dual_pane_bg_transfer_bar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/colorSecondaryContainer"
+                android:orientation="vertical"
+                android:paddingStart="12dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="6dp"
+                android:paddingBottom="6dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/dp_bg_transfer_text"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="middle"
+                        android:singleLine="true"
+                        android:textColor="?attr/colorOnSecondaryContainer"
+                        android:textSize="12sp" />
+
+                    <ImageButton
+                        android:id="@+id/dp_bg_transfer_cancel"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/cancel"
+                        android:src="@drawable/ic_close"
+                        app:tint="?attr/colorOnSecondaryContainer" />
+                </LinearLayout>
+
+                <ProgressBar
+                    android:id="@+id/dp_bg_transfer_progress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="4dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginEnd="6dp"
+                    android:max="100" />
+            </LinearLayout>
         </com.google.android.material.appbar.AppBarLayout>
 
         <!-- 50/50 Dual Column Split Body with Draggable Divider -->

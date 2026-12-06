@@ -25,6 +25,7 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -41,6 +42,8 @@ import ca.pkay.rcloneexplorer.Items.RemoteItem
 import ca.pkay.rcloneexplorer.Preview.FilePreviewClassifier
 import ca.pkay.rcloneexplorer.Preview.FilePreviewLauncher
 import ca.pkay.rcloneexplorer.Preview.FilePreviewType
+import ca.pkay.rcloneexplorer.Preview.PreviewCacheManager
+import ca.pkay.rcloneexplorer.Preview.ZipArchiveHelper
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.Rclone
 import ca.pkay.rcloneexplorer.util.ActivityHelper
@@ -76,6 +79,13 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
     private lateinit var searchBar: View
     private lateinit var searchInput: EditText
     private lateinit var searchClose: ImageButton
+
+    private lateinit var bgTransferBar: View
+    private lateinit var bgTransferText: TextView
+    private lateinit var bgTransferProgress: ProgressBar
+    private lateinit var bgTransferCancel: ImageButton
+    private var activeBackgroundEngine: DualPaneTransferEngine? = null
+    private var activeBackgroundVerb: String = ""
 
     private lateinit var bottomNavBar: View
     private lateinit var bottomSelectionBar: View
@@ -122,6 +132,7 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
         super.onCreate(savedInstanceState)
         ActivityHelper.applyTheme(this)
         setContentView(R.layout.activity_dual_pane)
+        ca.pkay.rcloneexplorer.util.EdgeToEdgeHelper.enable(this, lightStatusBarOverride = false)
 
         repository = PaneStorageRepository(this)
         stateStore = DualPaneStateStore(this)
@@ -215,6 +226,10 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                 rightPane.configureDisplayOptions(currentSortMode, showHiddenFiles)
                 true
             }
+            R.id.action_dp_mirror_pane -> {
+                mirrorOppositePane()
+                true
+            }
             R.id.action_dp_swap_panes -> {
                 swapPanes()
                 true
@@ -259,6 +274,16 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
         searchBar = findViewById(R.id.dual_pane_search_bar)
         searchInput = findViewById(R.id.dual_pane_search_input)
         searchClose = findViewById(R.id.dual_pane_search_close)
+
+        bgTransferBar = findViewById(R.id.dual_pane_bg_transfer_bar)
+        bgTransferText = findViewById(R.id.dp_bg_transfer_text)
+        bgTransferProgress = findViewById(R.id.dp_bg_transfer_progress)
+        bgTransferCancel = findViewById(R.id.dp_bg_transfer_cancel)
+        bgTransferCancel.setOnClickListener {
+            activeBackgroundEngine?.cancel()
+            bgTransferCancel.isEnabled = false
+            bgTransferText.text = getString(R.string.dual_pane_transfer_cancelling)
+        }
 
         bottomNavBar = findViewById(R.id.dual_pane_bottom_nav_bar)
         bottomSelectionBar = findViewById(R.id.dual_pane_bottom_selection_bar)
@@ -1049,7 +1074,8 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
             entries = entries,
             sourceLocation = srcLoc,
             targetLocation = dstLoc,
-            isMove = isMove
+            isMove = isMove,
+            backgroundCallbacks = buildBackgroundTransferCallbacks()
         ) {
             activePane().clearSelection()
             refreshBothPanes()
@@ -1077,7 +1103,8 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                     sourceLocation = loc,
                     targetLocation = loc,
                     isMove = false,
-                    singleTargetNameOverride = newName
+                    singleTargetNameOverride = newName,
+                    backgroundCallbacks = buildBackgroundTransferCallbacks()
                 ) {
                     activePane().clearSelection()
                     activePane().refresh(forceReload = true)
@@ -1123,7 +1150,8 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                             entries = entries,
                             sourceLocation = loc,
                             targetLocation = targetLoc,
-                            isMove = true
+                            isMove = true,
+                            backgroundCallbacks = buildBackgroundTransferCallbacks()
                         ) {
                             activePane().clearSelection()
                             refreshBothPanes()
@@ -1332,6 +1360,249 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
         Toasty.info(this, getString(R.string.dual_pane_path_copied), Toast.LENGTH_SHORT, true).show()
     }
 
+    private fun buildBackgroundTransferCallbacks(): DualPaneTransferDialog.BackgroundCallbacks {
+        return object : DualPaneTransferDialog.BackgroundCallbacks {
+            override fun onMovedToBackground(engine: DualPaneTransferEngine, verbLabel: String) {
+                activeBackgroundEngine = engine
+                activeBackgroundVerb = verbLabel
+                bgTransferBar.visibility = View.VISIBLE
+                bgTransferCancel.isEnabled = true
+                bgTransferProgress.isIndeterminate = true
+                bgTransferText.text = getString(R.string.dual_pane_bg_capsule_starting, verbLabel)
+            }
+
+            override fun onBackgroundProgress(progress: DualPaneTransferProgress) {
+                if (isFinishing || isDestroyed) return
+                bgTransferBar.visibility = View.VISIBLE
+                bgTransferProgress.isIndeterminate = progress.percent == 0
+                bgTransferProgress.progress = progress.percent
+                val speedPart = if (progress.speedText.isNotBlank()) " · ${progress.speedText}" else ""
+                bgTransferText.text = getString(
+                    R.string.dual_pane_bg_capsule_progress,
+                    activeBackgroundVerb,
+                    progress.currentName,
+                    progress.currentIndex,
+                    progress.totalCount,
+                    progress.percent
+                ) + speedPart
+            }
+
+            override fun onBackgroundFinished(result: DualPaneTransferResult) {
+                if (isFinishing || isDestroyed) return
+                activeBackgroundEngine = null
+                bgTransferBar.visibility = View.GONE
+            }
+        }
+    }
+
+    override fun onExtractZip(entry: PaneEntry.Item) {
+        val srcLoc = activePane().currentLocation ?: return
+        val oppLoc = oppositePane().currentLocation ?: return
+        val folderName = ZipArchiveHelper.defaultExtractFolderName(entry.name)
+
+        val options = arrayOf(
+            getString(R.string.dual_pane_extract_here_option, folderName),
+            getString(R.string.dual_pane_extract_other_pane_option, oppLoc.source.label, folderName)
+        )
+        MaterialAlertDialogBuilder(this, R.style.RoundedCornersDialog)
+            .setTitle(getString(R.string.dual_pane_extract_zip_title, entry.name))
+            .setItems(options) { _, which ->
+                val targetLoc = if (which == 0) srcLoc else oppLoc
+                executeZipExtraction(srcLoc, entry, targetLoc, folderName)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun executeZipExtraction(
+        sourceLocation: PaneLocation,
+        zipEntry: PaneEntry.Item,
+        targetLocation: PaneLocation,
+        folderName: String
+    ) {
+        val cancelled = AtomicBoolean(false)
+        var activeProc: Process? = null
+        val dialog = MaterialAlertDialogBuilder(this, R.style.RoundedCornersDialog)
+            .setTitle(zipEntry.name)
+            .setMessage(R.string.dual_pane_extracting_zip)
+            .setCancelable(true)
+            .setNegativeButton(R.string.cancel) { _, _ ->
+                cancelled.set(true)
+                activeProc?.destroy()
+            }
+            .setOnCancelListener {
+                cancelled.set(true)
+                activeProc?.destroy()
+            }
+            .create()
+        dialog.show()
+
+        ioExecutor.execute {
+            var tempDownloadedZip: File? = null
+            var tempExtractedDir: File? = null
+            try {
+                val localZip: File = when (val src = sourceLocation.source) {
+                    is PaneSource.Local -> zipEntry.rawLocalFile ?: File(zipEntry.path)
+                    is PaneSource.Remote -> {
+                        val cacheRoot = PreviewCacheManager.getDualPanePreviewDir(this)
+                        val tmpZip = File(cacheRoot, zipEntry.name.substringAfterLast('/').ifBlank { "archive.zip" })
+                        if (tmpZip.exists()) {
+                            tmpZip.setWritable(true)
+                            tmpZip.delete()
+                        }
+                        val localPrefix = repository.getLocalRemotePrefix(src.remoteItem)
+                        val srcSpec = DualPanePathResolver.toRcloneSpec(sourceLocation, zipEntry, localPrefix)
+                        val proc = Rclone(this).crossTransfer(srcSpec, tmpZip.absolutePath, false, false, emptyList())
+                        activeProc = proc
+                        val ok = proc != null && proc.waitFor() == 0 && tmpZip.exists()
+                        if (!ok || cancelled.get()) {
+                            throw IllegalStateException(getString(R.string.dual_pane_operation_failed))
+                        }
+                        tempDownloadedZip = tmpZip
+                        tmpZip
+                    }
+                }
+
+                val destLocalDir: File = when (targetLocation.source) {
+                    is PaneSource.Local -> File(File(targetLocation.path), folderName)
+                    is PaneSource.Remote -> {
+                        val staging = File(PreviewCacheManager.getArchivePreviewDir(this), "extract_${System.currentTimeMillis()}/$folderName")
+                        tempExtractedDir = staging.parentFile
+                        staging
+                    }
+                }
+
+                val extractResult = ZipArchiveHelper.extractAll(
+                    zipFile = localZip,
+                    destDir = destLocalDir,
+                    onProgress = { done, total, current ->
+                        mainHandler.post {
+                            if (dialog.isShowing) {
+                                dialog.setMessage(getString(R.string.dual_pane_extracting_progress, done, total, current))
+                            }
+                        }
+                    },
+                    isCancelled = { cancelled.get() }
+                )
+
+                if (!extractResult.success) {
+                    mainHandler.post {
+                        if (dialog.isShowing) dialog.dismiss()
+                        if (!isFinishing && !isDestroyed) {
+                            if (extractResult.cancelled) {
+                                Toasty.info(this, getString(R.string.dual_pane_transfer_cancelled), Toast.LENGTH_SHORT, true).show()
+                            } else {
+                                Toasty.error(this, getString(R.string.dual_pane_extract_failed), Toast.LENGTH_LONG, true).show()
+                            }
+                        }
+                    }
+                    return@execute
+                }
+
+                // If target pane is Remote, upload extracted folder to target remote path
+                val targetSrc = targetLocation.source
+                if (targetSrc is PaneSource.Remote) {
+                    mainHandler.post {
+                        if (dialog.isShowing) {
+                            dialog.setMessage(getString(R.string.dual_pane_extract_uploading_remote))
+                        }
+                    }
+                    val localPrefix = repository.getLocalRemotePrefix(targetSrc.remoteItem)
+                    val targetFolderPath = DualPanePathResolver.childPath(targetLocation, folderName)
+                    val remoteTargetSpec = DualPanePathResolver.toRcloneSpec(
+                        targetLocation,
+                        PaneEntry.Item(
+                            name = folderName,
+                            path = targetFolderPath,
+                            isDir = true,
+                            size = 0L,
+                            modTimeMillis = 0L,
+                            mimeType = "inode/directory"
+                        ),
+                        localPrefix
+                    )
+                    val uploadProc = Rclone(this).crossTransfer(
+                        destLocalDir.absolutePath,
+                        remoteTargetSpec,
+                        false,
+                        true,
+                        emptyList()
+                    )
+                    activeProc = uploadProc
+                    val uploadOk = uploadProc != null && uploadProc.waitFor() == 0
+                    if (!uploadOk || cancelled.get()) {
+                        throw IllegalStateException(getString(R.string.dual_pane_extract_failed))
+                    }
+                }
+
+                mainHandler.post {
+                    if (dialog.isShowing) dialog.dismiss()
+                    if (!isFinishing && !isDestroyed) {
+                        Toasty.success(
+                            this,
+                            getString(R.string.dual_pane_extract_success, extractResult.extractedFiles, folderName),
+                            Toast.LENGTH_SHORT,
+                            true
+                        ).show()
+                        refreshBothPanes()
+                    }
+                }
+            } catch (_: Exception) {
+                mainHandler.post {
+                    if (dialog.isShowing) dialog.dismiss()
+                    if (!isFinishing && !isDestroyed && !cancelled.get()) {
+                        Toasty.error(this, getString(R.string.dual_pane_extract_failed), Toast.LENGTH_LONG, true).show()
+                    }
+                }
+            } finally {
+                tempDownloadedZip?.let { PreviewCacheManager.autoPruneAsync(this) }
+                tempExtractedDir?.deleteRecursively()
+            }
+        }
+    }
+
+    override fun onCalculateFolderSize(entries: List<PaneEntry.Item>) {
+        val loc = activePane().currentLocation ?: return
+        val cancelled = AtomicBoolean(false)
+        val title = if (entries.size == 1) {
+            entries.first().name
+        } else {
+            getString(R.string.dual_pane_selected_count_summary, entries.size)
+        }
+        val loadingDialog = MaterialAlertDialogBuilder(this, R.style.RoundedCornersDialog)
+            .setTitle(title)
+            .setMessage(R.string.dual_pane_calculating_folder_size)
+            .setCancelable(true)
+            .setNegativeButton(R.string.cancel) { _, _ -> cancelled.set(true) }
+            .setOnCancelListener { cancelled.set(true) }
+            .create()
+        loadingDialog.show()
+
+        ioExecutor.execute {
+            val statsResult = repository.computeFolderStats(loc, entries) { cancelled.get() }
+            mainHandler.post {
+                if (loadingDialog.isShowing) loadingDialog.dismiss()
+                if (cancelled.get() || isFinishing || isDestroyed) return@post
+                val stats = statsResult.getOrNull()
+                if (stats == null) {
+                    Toasty.error(this, getString(R.string.dual_pane_operation_failed), Toast.LENGTH_SHORT, true).show()
+                    return@post
+                }
+                val sizeStr = FilePreviewClassifier.formatFileSize(stats.totalBytes)
+                val msg = if (loc.source is PaneSource.Local) {
+                    getString(R.string.dual_pane_folder_size_result_local, sizeStr, stats.fileCount, stats.folderCount)
+                } else {
+                    getString(R.string.dual_pane_folder_size_result_remote, sizeStr, stats.fileCount)
+                }
+                MaterialAlertDialogBuilder(this, R.style.RoundedCornersDialog)
+                    .setTitle(title)
+                    .setMessage(msg)
+                    .setPositiveButton(R.string.ok, null)
+                    .show()
+            }
+        }
+    }
+
     private fun openFileEntry(location: PaneLocation, entry: PaneEntry.Item, forceChooser: Boolean) {
         if (entry.isDir) return
         val previewType = FilePreviewClassifier.classify(entry.name, entry.mimeType)
@@ -1340,6 +1611,26 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                 val file = entry.rawLocalFile ?: File(entry.path)
                 if (forceChooser) {
                     FilePreviewLauncher.openWithExternalApp(this, file, entry.mimeType, forceChooser = true)
+                } else if (previewType == FilePreviewType.IMAGE) {
+                    val imageEntries = activePane().getVisibleItems().filter {
+                        !it.isDir && FilePreviewClassifier.classify(it.name, it.mimeType) == FilePreviewType.IMAGE
+                    }
+                    val paths = ArrayList<String>(imageEntries.size)
+                    val names = ArrayList<String>(imageEntries.size)
+                    var startIndex = 0
+                    for (img in imageEntries) {
+                        val imgFile = img.rawLocalFile ?: File(img.path)
+                        if (imgFile.absolutePath == file.absolutePath) {
+                            startIndex = paths.size
+                        }
+                        paths.add(imgFile.absolutePath)
+                        names.add(img.name)
+                    }
+                    if (paths.size > 1) {
+                        FilePreviewLauncher.openLocalGallery(this, paths, names, startIndex)
+                    } else {
+                        FilePreviewLauncher.openLocal(this, file, entry.name, entry.mimeType)
+                    }
                 } else if (previewType != FilePreviewType.UNSUPPORTED) {
                     FilePreviewLauncher.openLocal(this, file, entry.name, entry.mimeType)
                 } else {
@@ -1359,6 +1650,8 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                 }
             }
             is PaneSource.Remote -> {
+                val localPrefix = repository.getLocalRemotePrefix(src.remoteItem)
+                val remoteSpec = DualPanePathResolver.toRcloneSpec(location, entry, localPrefix)
                 if (forceChooser) {
                     downloadRemoteForPreview(location, src.remoteItem, entry) { localFile ->
                         FilePreviewLauncher.openWithExternalApp(this, localFile, entry.mimeType, forceChooser = true)
@@ -1378,7 +1671,7 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                 }
                 if (previewType != FilePreviewType.UNSUPPORTED) {
                     downloadRemoteForPreview(location, src.remoteItem, entry) { localFile ->
-                        FilePreviewLauncher.openLocal(this, localFile, entry.name, entry.mimeType)
+                        FilePreviewLauncher.openLocal(this, localFile, entry.name, entry.mimeType, null, remoteSpec)
                     }
                 } else {
                     FilePreviewLauncher.showUnsupportedFormatDialog(
@@ -1394,7 +1687,7 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                         },
                         onTryTextPreview = {
                             downloadRemoteForPreview(location, src.remoteItem, entry) { localFile ->
-                                FilePreviewLauncher.openLocal(this, localFile, entry.name, entry.mimeType, FilePreviewType.TEXT)
+                                FilePreviewLauncher.openLocal(this, localFile, entry.name, entry.mimeType, FilePreviewType.TEXT, remoteSpec)
                             }
                         }
                     )
@@ -1427,8 +1720,7 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
         progressDialog.show()
 
         ioExecutor.execute {
-            val cacheRoot = File(externalCacheDir ?: cacheDir, "dual_pane_preview")
-            if (!cacheRoot.exists()) cacheRoot.mkdirs()
+            val cacheRoot = PreviewCacheManager.getDualPanePreviewDir(this)
             val safeName = entry.name.substringAfterLast('/').ifBlank { "preview_file" }
             val localFile = File(cacheRoot, safeName)
             if (localFile.exists()) {
@@ -1454,6 +1746,9 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                 }
             } else {
                 false
+            }
+            if (ok) {
+                PreviewCacheManager.autoPruneAsync(this)
             }
             mainHandler.post {
                 if (progressDialog.isShowing) {
