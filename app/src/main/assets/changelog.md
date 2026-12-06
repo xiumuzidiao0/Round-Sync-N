@@ -1,3 +1,16 @@
+### 2.5.8
+* **New:** Image gallery swipe-to-browse with single-tap immersive fullscreen mode in `FilePreviewActivity`
+* **New:** Built-in text, config & Markdown inline editor with local save and automatic remote upload-back (`rclone copyto`)
+* **New:** Tap-to-preview individual files inside ZIP/JAR/APK/EPUB/CBZ archives, plus one-tap Dual-Pane ZIP extraction (to current or opposite pane) with Zip-Slip path protection
+* **New:** Automatic preview cache LRU & 7-day pruning (`PreviewCacheManager`, 200 MB budget) with a Settings cache usage view and one-tap clear button
+* **New:** Dual-Pane local image & video thumbnails (Glide), `DiffUtil` incremental updates, folder size statistics (`rclone size --json` / local walk), mirror-to-opposite-pane action, and a top-bar background transfer progress capsule with Cancel & throttled notifications
+* **New:** Material You dynamic colors (Android 12+), Pure Black AMOLED dark theme overlay (`#000000`), and Edge-to-Edge transparent system bars across main screens
+* **New:** Interactive sync task `--dry-run` preview dialog showing planned copies, deletes, moves, and errors before execution
+* **New:** Remotes list cached storage quota bar (`rclone about`) and one-tap Open in Dual-Pane shortcut
+* **Fix:** Propagated theme/AMOLED/dynamic-color changes immediately back to `MainActivity`, eliminated DrawerLayout double insets, fanned out concurrent quota callbacks safely, guarded Glide against destroyed Activities, and hardened cancellation/cleanup for ZIP extraction, remote previews, and `--dry-run` processes
+
+***
+
 ### 2.5.7
 * **New:** Built-in full-screen file previewer (`FilePreviewActivity`) for common formats across both single-pane and dual-pane file managers:
   * **Images** (`jpg/png/webp/gif/bmp/heic/avif`) with pinch-to-zoom, double-tap zoom, drag pan, and safe downsampling
