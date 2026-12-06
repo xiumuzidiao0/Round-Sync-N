@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
 import androidx.preference.SwitchPreferenceCompat
+import ca.pkay.rcloneexplorer.Activities.SettingsActivity
 import ca.pkay.rcloneexplorer.R
 import com.google.android.material.color.DynamicColors
 
@@ -49,6 +50,7 @@ class ThemingPreferencesFragment : PreferenceFragmentCompat(),
             key == host.getString(R.string.pref_key_dynamic_colors) ||
             key == host.getString(R.string.pref_key_amoled_dark)
         ) {
+            (host as? SettingsActivity)?.markThemeChanged()
             host.recreate()
         }
     }

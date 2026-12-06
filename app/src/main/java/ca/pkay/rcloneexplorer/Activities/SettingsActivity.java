@@ -84,6 +84,15 @@ public class SettingsActivity extends AppCompatActivity implements SettingsFragm
         }
 
         themeHasChanged = savedInstanceState != null && savedInstanceState.getBoolean(SAVED_THEME_CHANGE, false);
+        updateThemeResult();
+    }
+
+    public void markThemeChanged() {
+        themeHasChanged = true;
+        updateThemeResult();
+    }
+
+    private void updateThemeResult() {
         Intent returnData = new Intent();
         returnData.putExtra(THEME_CHANGED, themeHasChanged);
         setResult(RESULT_OK, returnData);

@@ -117,6 +117,7 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
     private var currentSortMode: PaneSortMode = PaneSortMode.NAME_ASC
     private var showHiddenFiles: Boolean = true
     private var currentSplitRatio: Float = 0.5f
+    private var pendingRefreshAfterEdit: Boolean = false
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -132,7 +133,11 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
         super.onCreate(savedInstanceState)
         ActivityHelper.applyTheme(this)
         setContentView(R.layout.activity_dual_pane)
-        ca.pkay.rcloneexplorer.util.EdgeToEdgeHelper.enable(this, lightStatusBarOverride = false)
+        ca.pkay.rcloneexplorer.util.EdgeToEdgeHelper.enable(
+            this,
+            lightStatusBarOverride = false,
+            coloredTopBarId = R.id.dual_pane_appbar
+        )
 
         repository = PaneStorageRepository(this)
         stateStore = DualPaneStateStore(this)
@@ -175,6 +180,14 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
         super.onPause()
         leftPane.currentLocation?.let { stateStore.savePaneLocation(PaneSide.LEFT, it) }
         rightPane.currentLocation?.let { stateStore.savePaneLocation(PaneSide.RIGHT, it) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (pendingRefreshAfterEdit) {
+            pendingRefreshAfterEdit = false
+            activePane().refresh(forceReload = true)
+        }
     }
 
     override fun onDestroy() {
@@ -1632,6 +1645,9 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                         FilePreviewLauncher.openLocal(this, file, entry.name, entry.mimeType)
                     }
                 } else if (previewType != FilePreviewType.UNSUPPORTED) {
+                    if (previewType == FilePreviewType.TEXT || previewType == FilePreviewType.MARKDOWN) {
+                        pendingRefreshAfterEdit = true
+                    }
                     FilePreviewLauncher.openLocal(this, file, entry.name, entry.mimeType)
                 } else {
                     FilePreviewLauncher.showUnsupportedFormatDialog(
@@ -1671,6 +1687,9 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                 }
                 if (previewType != FilePreviewType.UNSUPPORTED) {
                     downloadRemoteForPreview(location, src.remoteItem, entry) { localFile ->
+                        if (previewType == FilePreviewType.TEXT || previewType == FilePreviewType.MARKDOWN) {
+                            pendingRefreshAfterEdit = true
+                        }
                         FilePreviewLauncher.openLocal(this, localFile, entry.name, entry.mimeType, null, remoteSpec)
                     }
                 } else {

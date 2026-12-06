@@ -4,7 +4,6 @@ import android.content.Context
 import ca.pkay.rcloneexplorer.Items.RemoteItem
 import ca.pkay.rcloneexplorer.Preview.FilePreviewClassifier
 import ca.pkay.rcloneexplorer.Rclone
-import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -26,7 +25,8 @@ object RemoteQuotaCache {
     }
 
     private val cache = ConcurrentHashMap<String, QuotaEntry>()
-    private val inFlight = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private val pendingLock = Any()
+    private val pendingCallbacks = HashMap<String, MutableList<QuotaCallback>>()
 
     @JvmStatic
     fun computeUsagePercent(usedBytes: Long, totalBytes: Long): Int {
@@ -80,26 +80,40 @@ object RemoteQuotaCache {
             callback.onQuotaLoaded(unsupported)
             return
         }
-        if (!inFlight.add(key)) {
+        val shouldStartFetch: Boolean
+        synchronized(pendingLock) {
+            val existingWaiters = pendingCallbacks[key]
+            if (existingWaiters != null) {
+                existingWaiters.add(callback)
+                shouldStartFetch = false
+            } else {
+                pendingCallbacks[key] = mutableListOf(callback)
+                shouldStartFetch = true
+            }
+        }
+        if (!shouldStartFetch) {
             return
         }
         val appCtx = context.applicationContext
         AppExecutors.io().execute {
-            try {
+            val entry = try {
                 val about = Rclone(appCtx).aboutRemote(remote)
-                val entry = if (about != null && !about.hasFailed() && (about.total > 0L || about.used >= 0L || about.free >= 0L)) {
+                if (about != null && !about.hasFailed() && (about.total > 0L || about.used >= 0L || about.free >= 0L)) {
                     QuotaEntry(about.used, about.total, about.free, true, System.currentTimeMillis())
                 } else {
                     QuotaEntry(-1L, -1L, -1L, false, System.currentTimeMillis())
                 }
-                cache[key] = entry
-                AppExecutors.runOnMain { callback.onQuotaLoaded(entry) }
             } catch (_: Exception) {
-                val entry = QuotaEntry(-1L, -1L, -1L, false, System.currentTimeMillis())
-                cache[key] = entry
-                AppExecutors.runOnMain { callback.onQuotaLoaded(entry) }
-            } finally {
-                inFlight.remove(key)
+                QuotaEntry(-1L, -1L, -1L, false, System.currentTimeMillis())
+            }
+            cache[key] = entry
+            val waiters: List<QuotaCallback> = synchronized(pendingLock) {
+                pendingCallbacks.remove(key)?.toList() ?: emptyList()
+            }
+            AppExecutors.runOnMain {
+                for (waiter in waiters) {
+                    waiter.onQuotaLoaded(entry)
+                }
             }
         }
     }
