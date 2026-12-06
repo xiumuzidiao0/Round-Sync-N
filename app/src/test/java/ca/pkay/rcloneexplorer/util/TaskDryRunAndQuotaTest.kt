@@ -26,6 +26,17 @@ class TaskDryRunAndQuotaTest {
     }
 
     @Test
+    fun parseDryRunLines_recordsFallbackErrorOnNonZeroExit() {
+        val summary = TaskDryRunPreviewHelper.parseDryRunLines(
+            listOf("Failed to create file system for remote: token expired"),
+            exitCode = 1
+        )
+        assertEquals(0, summary.totalPlannedChanges)
+        assertEquals(1, summary.errors.size)
+        assertTrue(summary.errors.first().contains("token expired"))
+    }
+
+    @Test
     fun remoteQuota_percentAndFormatting() {
         assertEquals(0, RemoteQuotaCache.computeUsagePercent(0L, 100L))
         assertEquals(0, RemoteQuotaCache.computeUsagePercent(50L, 0L))

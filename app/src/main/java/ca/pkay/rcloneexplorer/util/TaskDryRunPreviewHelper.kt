@@ -20,6 +20,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Interactive --dry-run preview runner and rclone JSON-log parser for Sync Tasks.
@@ -49,9 +50,11 @@ object TaskDryRunPreviewHelper {
         val moves = ArrayList<String>()
         val errors = ArrayList<String>()
 
+        var lastNonEmptyLine = ""
         for (raw in lines) {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) continue
+            lastNonEmptyLine = trimmed
             var level = ""
             var msg = trimmed
             var objName = ""
@@ -85,6 +88,14 @@ object TaskDryRunPreviewHelper {
                 }
             }
         }
+        if (exitCode != 0 && errors.isEmpty()) {
+            val fallback = if (lastNonEmptyLine.isNotEmpty() && !lastNonEmptyLine.startsWith("{")) {
+                lastNonEmptyLine
+            } else {
+                "rclone exited with code $exitCode"
+            }
+            errors.add(fallback)
+        }
         return DryRunSummary(copies, deletes, moves, errors, exitCode)
     }
 
@@ -92,7 +103,7 @@ object TaskDryRunPreviewHelper {
     fun runInteractiveDryRun(context: Context, task: Task) {
         val activity = context as? Activity
         val cancelled = AtomicBoolean(false)
-        var activeProc: Process? = null
+        val activeProc = AtomicReference<Process?>(null)
 
         val loadingDialog = MaterialAlertDialogBuilder(context, R.style.RoundedCornersDialog)
             .setTitle(context.getString(R.string.task_dry_run_preview_title, task.title))
@@ -100,11 +111,11 @@ object TaskDryRunPreviewHelper {
             .setCancelable(true)
             .setNegativeButton(R.string.cancel) { _, _ ->
                 cancelled.set(true)
-                activeProc?.destroy()
+                activeProc.getAndSet(null)?.destroy()
             }
             .setOnCancelListener {
                 cancelled.set(true)
-                activeProc?.destroy()
+                activeProc.getAndSet(null)?.destroy()
             }
             .create()
         loadingDialog.show()
@@ -133,7 +144,7 @@ object TaskDryRunPreviewHelper {
             }
 
             val process = rclone.sync(remoteItem, task, filters, true, false)
-            activeProc = process
+            activeProc.set(process)
             if (process == null) {
                 AppExecutors.runOnMain {
                     if (loadingDialog.isShowing) loadingDialog.dismiss()
@@ -141,6 +152,10 @@ object TaskDryRunPreviewHelper {
                         Toasty.error(context, context.getString(R.string.task_dry_run_failed), Toast.LENGTH_SHORT, true).show()
                     }
                 }
+                return@execute
+            }
+            if (cancelled.get()) {
+                activeProc.getAndSet(null)?.destroy()
                 return@execute
             }
 
@@ -160,6 +175,8 @@ object TaskDryRunPreviewHelper {
             } catch (_: Exception) {
                 process.destroy()
                 -1
+            } finally {
+                activeProc.compareAndSet(process, null)
             }
 
             val summary = parseDryRunLines(capturedLines, exitCode)

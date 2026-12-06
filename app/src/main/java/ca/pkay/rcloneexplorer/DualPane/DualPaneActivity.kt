@@ -47,6 +47,7 @@ import ca.pkay.rcloneexplorer.Preview.ZipArchiveHelper
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.Rclone
 import ca.pkay.rcloneexplorer.util.ActivityHelper
+import ca.pkay.rcloneexplorer.util.AppExecutors
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import es.dmoral.toasty.Toasty
@@ -56,6 +57,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * MT-Manager-inspired dual-pane file manager supporting Local <-> Local, Local <-> Remote,
@@ -1434,23 +1436,23 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
         folderName: String
     ) {
         val cancelled = AtomicBoolean(false)
-        var activeProc: Process? = null
+        val activeProc = AtomicReference<Process?>(null)
         val dialog = MaterialAlertDialogBuilder(this, R.style.RoundedCornersDialog)
             .setTitle(zipEntry.name)
             .setMessage(R.string.dual_pane_extracting_zip)
             .setCancelable(true)
             .setNegativeButton(R.string.cancel) { _, _ ->
                 cancelled.set(true)
-                activeProc?.destroy()
+                activeProc.getAndSet(null)?.destroy()
             }
             .setOnCancelListener {
                 cancelled.set(true)
-                activeProc?.destroy()
+                activeProc.getAndSet(null)?.destroy()
             }
             .create()
         dialog.show()
 
-        ioExecutor.execute {
+        AppExecutors.io().execute {
             var tempDownloadedZip: File? = null
             var tempExtractedDir: File? = null
             try {
@@ -1466,8 +1468,13 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                         val localPrefix = repository.getLocalRemotePrefix(src.remoteItem)
                         val srcSpec = DualPanePathResolver.toRcloneSpec(sourceLocation, zipEntry, localPrefix)
                         val proc = Rclone(this).crossTransfer(srcSpec, tmpZip.absolutePath, false, false, emptyList())
-                        activeProc = proc
+                        activeProc.set(proc)
+                        if (cancelled.get()) {
+                            activeProc.getAndSet(null)?.destroy()
+                            throw IllegalStateException("Cancelled")
+                        }
                         val ok = proc != null && proc.waitFor() == 0 && tmpZip.exists()
+                        activeProc.compareAndSet(proc, null)
                         if (!ok || cancelled.get()) {
                             throw IllegalStateException(getString(R.string.dual_pane_operation_failed))
                         }
@@ -1541,8 +1548,13 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                         true,
                         emptyList()
                     )
-                    activeProc = uploadProc
+                    activeProc.set(uploadProc)
+                    if (cancelled.get()) {
+                        activeProc.getAndSet(null)?.destroy()
+                        throw IllegalStateException("Cancelled")
+                    }
                     val uploadOk = uploadProc != null && uploadProc.waitFor() == 0
+                    activeProc.compareAndSet(uploadProc, null)
                     if (!uploadOk || cancelled.get()) {
                         throw IllegalStateException(getString(R.string.dual_pane_extract_failed))
                     }
@@ -1591,7 +1603,7 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
             .create()
         loadingDialog.show()
 
-        ioExecutor.execute {
+        AppExecutors.io().execute {
             val statsResult = repository.computeFolderStats(loc, entries) { cancelled.get() }
             mainHandler.post {
                 if (loadingDialog.isShowing) loadingDialog.dismiss()
@@ -1660,6 +1672,7 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                             FilePreviewLauncher.openWithExternalApp(this, file, entry.mimeType, forceChooser = true)
                         },
                         onTryTextPreview = {
+                            pendingRefreshAfterEdit = true
                             FilePreviewLauncher.openLocal(this, file, entry.name, entry.mimeType, FilePreviewType.TEXT)
                         }
                     )
@@ -1706,6 +1719,7 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                         },
                         onTryTextPreview = {
                             downloadRemoteForPreview(location, src.remoteItem, entry) { localFile ->
+                                pendingRefreshAfterEdit = true
                                 FilePreviewLauncher.openLocal(this, localFile, entry.name, entry.mimeType, FilePreviewType.TEXT, remoteSpec)
                             }
                         }
@@ -1722,23 +1736,23 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
         onReady: (File) -> Unit
     ) {
         val cancelled = AtomicBoolean(false)
-        var activeProc: Process? = null
+        val activeProc = AtomicReference<Process?>(null)
         val progressDialog = MaterialAlertDialogBuilder(this, R.style.RoundedCornersDialog)
             .setTitle(entry.name)
             .setMessage(getString(R.string.dual_pane_downloading_preview, entry.name))
             .setCancelable(true)
             .setNegativeButton(R.string.cancel) { _, _ ->
                 cancelled.set(true)
-                activeProc?.destroy()
+                activeProc.getAndSet(null)?.destroy()
             }
             .setOnCancelListener {
                 cancelled.set(true)
-                activeProc?.destroy()
+                activeProc.getAndSet(null)?.destroy()
             }
             .create()
         progressDialog.show()
 
-        ioExecutor.execute {
+        AppExecutors.io().execute {
             val cacheRoot = PreviewCacheManager.getDualPanePreviewDir(this)
             val safeName = entry.name.substringAfterLast('/').ifBlank { "preview_file" }
             val localFile = File(cacheRoot, safeName)
@@ -1755,13 +1769,18 @@ class DualPaneActivity : AppCompatActivity(), PaneController.Callbacks, DualPane
                 false,
                 emptyList()
             )
-            activeProc = proc
-            val ok = if (proc != null) {
+            activeProc.set(proc)
+            if (cancelled.get()) {
+                activeProc.getAndSet(null)?.destroy()
+            }
+            val ok = if (proc != null && !cancelled.get()) {
                 try {
                     proc.waitFor() == 0 && localFile.exists()
                 } catch (_: InterruptedException) {
                     proc.destroy()
                     false
+                } finally {
+                    activeProc.compareAndSet(proc, null)
                 }
             } else {
                 false

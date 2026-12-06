@@ -1,5 +1,8 @@
 package ca.pkay.rcloneexplorer.DualPane
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
@@ -176,14 +179,34 @@ class DualPaneAdapter(
 
     override fun onViewRecycled(holder: EntryViewHolder) {
         super.onViewRecycled(holder)
-        Glide.with(holder.icon.context).clear(holder.icon)
+        safeClearGlide(holder.icon)
         holder.icon.scaleType = ImageView.ScaleType.FIT_CENTER
         holder.itemView.animate().cancel()
         holder.itemView.translationX = 0f
     }
 
+    private fun isValidForGlide(context: Context): Boolean {
+        var ctx: Context? = context
+        while (ctx is ContextWrapper) {
+            if (ctx is Activity) {
+                return !ctx.isFinishing && !ctx.isDestroyed
+            }
+            ctx = ctx.baseContext
+        }
+        return true
+    }
+
+    private fun safeClearGlide(imageView: ImageView) {
+        val ctx = imageView.context
+        if (!isValidForGlide(ctx)) return
+        try {
+            Glide.with(ctx).clear(imageView)
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
     private fun bindParentUp(holder: EntryViewHolder) {
-        Glide.with(holder.icon.context).clear(holder.icon)
+        safeClearGlide(holder.icon)
         holder.icon.scaleType = ImageView.ScaleType.FIT_CENTER
         holder.name.text = ".."
         holder.metaRow.visibility = View.GONE
@@ -212,7 +235,7 @@ class DualPaneAdapter(
         holder.date.text = timeStr
         val ctx = holder.icon.context
         if (item.isDir) {
-            Glide.with(ctx).clear(holder.icon)
+            safeClearGlide(holder.icon)
             holder.icon.scaleType = ImageView.ScaleType.FIT_CENTER
             holder.size.visibility = View.GONE
             holder.icon.setImageResource(R.drawable.ic_folder)
@@ -229,21 +252,24 @@ class DualPaneAdapter(
             val showThumbs = PreferenceManager.getDefaultSharedPreferences(ctx)
                 .getBoolean(ctx.getString(R.string.pref_key_show_thumbnails), true)
             val previewType = FilePreviewClassifier.classify(item.name, item.mimeType)
-            val isThumbMedia = showThumbs && localFile != null && localFile.exists() &&
+            val isThumbMedia = showThumbs && localFile != null &&
                 (previewType == FilePreviewType.IMAGE || previewType == FilePreviewType.VIDEO)
 
-            if (isThumbMedia) {
+            if (isThumbMedia && isValidForGlide(ctx)) {
                 holder.icon.clearColorFilter()
                 holder.icon.scaleType = ImageView.ScaleType.CENTER_CROP
-                Glide.with(ctx)
-                    .load(localFile)
-                    .override(96, 96)
-                    .centerCrop()
-                    .placeholder(R.drawable.ic_file)
-                    .error(R.drawable.ic_file)
-                    .into(holder.icon)
+                try {
+                    Glide.with(ctx)
+                        .load(localFile)
+                        .override(96, 96)
+                        .centerCrop()
+                        .placeholder(R.drawable.ic_file)
+                        .error(R.drawable.ic_file)
+                        .into(holder.icon)
+                } catch (_: IllegalArgumentException) {
+                }
             } else {
-                Glide.with(ctx).clear(holder.icon)
+                safeClearGlide(holder.icon)
                 holder.icon.scaleType = ImageView.ScaleType.FIT_CENTER
                 holder.icon.setImageResource(R.drawable.ic_file)
                 val tint = MaterialColors.getColor(

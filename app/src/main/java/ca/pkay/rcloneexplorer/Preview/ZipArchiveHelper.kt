@@ -83,6 +83,7 @@ object ZipArchiveHelper {
                     outFile.delete()
                 }
 
+                var exceededLimit = false
                 zip.getInputStream(entry).use { input ->
                     BufferedOutputStream(FileOutputStream(outFile)).use { output ->
                         val buffer = ByteArray(16 * 1024)
@@ -92,12 +93,16 @@ object ZipArchiveHelper {
                             if (read <= 0) break
                             copied += read
                             if (copied > maxEntryBytes) {
-                                outFile.delete()
-                                return null
+                                exceededLimit = true
+                                break
                             }
                             output.write(buffer, 0, read)
                         }
                     }
+                }
+                if (exceededLimit) {
+                    outFile.delete()
+                    return null
                 }
                 outFile
             }
@@ -148,17 +153,23 @@ object ZipArchiveHelper {
                     if (target.exists()) {
                         target.setWritable(true)
                     }
+                    var cancelledMidFile = false
                     zip.getInputStream(entry).use { input ->
                         BufferedOutputStream(FileOutputStream(target)).use { output ->
                             while (true) {
                                 if (isCancelled()) {
-                                    return ExtractResult(success = false, extractedFiles = extractedFiles, cancelled = true)
+                                    cancelledMidFile = true
+                                    break
                                 }
                                 val read = input.read(buffer)
                                 if (read <= 0) break
                                 output.write(buffer, 0, read)
                             }
                         }
+                    }
+                    if (cancelledMidFile) {
+                        target.delete()
+                        return ExtractResult(success = false, extractedFiles = extractedFiles, cancelled = true)
                     }
                     extractedFiles++
                 }
