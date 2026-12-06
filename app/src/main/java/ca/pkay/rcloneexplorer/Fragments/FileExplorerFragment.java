@@ -90,6 +90,7 @@ import ca.pkay.rcloneexplorer.RecyclerViewAdapters.FileExplorerRecyclerViewAdapt
 import ca.pkay.rcloneexplorer.Preview.FilePreviewClassifier;
 import ca.pkay.rcloneexplorer.Preview.FilePreviewLauncher;
 import ca.pkay.rcloneexplorer.Preview.FilePreviewType;
+import ca.pkay.rcloneexplorer.Preview.PreviewCacheManager;
 import ca.pkay.rcloneexplorer.RemoteConfig.SmbConfigUtils;
 import ca.pkay.rcloneexplorer.Services.StreamingService;
 import ca.pkay.rcloneexplorer.Services.ThumbnailsLoadingService;
@@ -1909,12 +1910,21 @@ public class FileExplorerFragment extends Fragment implements   FileExplorerRecy
                     return;
                 }
                 File downloadedFile = new File(fileLocation);
+                PreviewCacheManager.autoPruneAsync(context);
+                String remoteSpec = null;
+                if (remote != null && !remote.isRemoteType(RemoteItem.LOCAL)) {
+                    String itemPath = fileItem.getPath() != null ? fileItem.getPath() : "";
+                    while (itemPath.startsWith("/")) {
+                        itemPath = itemPath.substring(1);
+                    }
+                    remoteSpec = remote.getName() + ":" + itemPath;
+                }
                 if (openAs == OPEN_AS_PREVIEW_INTERNAL) {
-                    FilePreviewLauncher.openLocal(context, downloadedFile, fileItem.getName(), mimeType);
+                    FilePreviewLauncher.openLocal(context, downloadedFile, fileItem.getName(), mimeType, null, remoteSpec);
                     return;
                 }
                 if (openAs == OPEN_AS_FORCE_TEXT_PREVIEW) {
-                    FilePreviewLauncher.openLocal(context, downloadedFile, fileItem.getName(), mimeType, FilePreviewType.TEXT);
+                    FilePreviewLauncher.openLocal(context, downloadedFile, fileItem.getName(), mimeType, FilePreviewType.TEXT, remoteSpec);
                     return;
                 }
                 if (openAs == OPEN_AS_EXTERNAL_CHOOSER) {

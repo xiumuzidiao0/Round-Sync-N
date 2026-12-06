@@ -22,6 +22,8 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.MediaController
 import android.widget.ProgressBar
@@ -29,13 +31,20 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.VideoView
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.text.HtmlCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
 import ca.pkay.rcloneexplorer.R
+import ca.pkay.rcloneexplorer.Rclone
 import ca.pkay.rcloneexplorer.Services.StreamingService
 import ca.pkay.rcloneexplorer.util.ActivityHelper
 import ca.pkay.rcloneexplorer.util.AppExecutors
@@ -46,17 +55,25 @@ import com.bumptech.glide.load.engine.GlideException
 import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy
 import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
+import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import es.dmoral.toasty.Toasty
 import org.markdownj.MarkdownProcessor
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.nio.charset.StandardCharsets
 import java.util.zip.ZipFile
 
 /**
- * Full-screen built-in previewer for common file types (Image, PDF, Markdown, Text/Code,
- * Video, Audio, and ZIP/APK/EPUB archives) with one-tap external app handoff.
+ * Full-screen built-in previewer supporting:
+ * - Image gallery swipe + pinch/double-tap zoom + tap-to-toggle immersive fullscreen
+ * - PDF native paging (PdfRenderer)
+ * - Markdown (rendered/raw toggle) & Text/Code viewer with inline Edit & Save (including remote upload-back)
+ * - Video & Audio (local & remote HTTP streaming with seamless external handoff)
+ * - ZIP/JAR/APK/EPUB archive listing with tap-to-preview extracted entries
  */
 class FilePreviewActivity : AppCompatActivity() {
 
@@ -68,11 +85,16 @@ class FilePreviewActivity : AppCompatActivity() {
         const val EXTRA_FILE_SIZE = "extra_file_size"
         const val EXTRA_FORCE_TYPE = "extra_force_type"
         const val EXTRA_OWNS_STREAM = "extra_owns_stream"
+        const val EXTRA_REMOTE_SPEC = "extra_remote_spec"
+        const val EXTRA_GALLERY_PATHS = "extra_gallery_paths"
+        const val EXTRA_GALLERY_NAMES = "extra_gallery_names"
+        const val EXTRA_GALLERY_INDEX = "extra_gallery_index"
 
         private const val MAX_ARCHIVE_DISPLAY_ENTRIES = 2000
         private const val MAX_PDF_BITMAP_CACHE_KB = 20 * 1024
     }
 
+    private lateinit var appBarLayout: AppBarLayout
     private lateinit var toolbar: Toolbar
     private lateinit var loadingView: ProgressBar
     private lateinit var errorContainer: View
@@ -80,7 +102,8 @@ class FilePreviewActivity : AppCompatActivity() {
     private lateinit var errorOpenExternalBtn: MaterialButton
 
     private lateinit var imageContainer: View
-    private lateinit var imageView: ZoomableImageView
+    private lateinit var imagePager: RecyclerView
+    private lateinit var galleryCounter: TextView
 
     private lateinit var textContainer: View
     private lateinit var textBanner: TextView
@@ -88,6 +111,8 @@ class FilePreviewActivity : AppCompatActivity() {
     private lateinit var textViewWrapped: TextView
     private lateinit var textScrollUnwrapped: View
     private lateinit var textViewUnwrapped: TextView
+    private lateinit var textEditorScroll: View
+    private lateinit var textEditor: EditText
 
     private lateinit var pdfRecycler: RecyclerView
 
@@ -110,6 +135,7 @@ class FilePreviewActivity : AppCompatActivity() {
 
     private var localFile: File? = null
     private var streamUrl: String? = null
+    private var remoteSpec: String? = null
     private var displayName: String = ""
     private var mimeType: String = ""
     private var fileSize: Long = -1L
@@ -117,11 +143,20 @@ class FilePreviewActivity : AppCompatActivity() {
     private var handedOffStreamToExternal: Boolean = false
     private var previewType: FilePreviewType = FilePreviewType.UNSUPPORTED
 
-    // Text / Markdown state
+    // Image gallery & immersive state
+    private data class GalleryItem(val file: File, val displayName: String)
+    private var galleryItems: List<GalleryItem> = emptyList()
+    private var galleryIndex: Int = 0
+    private var isImmersiveFullscreen: Boolean = false
+
+    // Text / Markdown & editor state
     private var rawTextContent: String? = null
     private var renderedMarkdownHtml: CharSequence? = null
     private var showRenderedMarkdown: Boolean = false
     private var wordWrapEnabled: Boolean = true
+    private var textWasTruncated: Boolean = false
+    private var isEditMode: Boolean = false
+    private var isSavingText: Boolean = false
 
     // PDF state
     private val pdfLock = Any()
@@ -158,14 +193,17 @@ class FilePreviewActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         ActivityHelper.applyTheme(this)
         setContentView(R.layout.activity_file_preview)
+        ca.pkay.rcloneexplorer.util.EdgeToEdgeHelper.enable(this)
 
         bindViews()
         readExtras()
         setupToolbar()
+        setupBackNavigation()
         startPreview()
     }
 
     private fun bindViews() {
+        appBarLayout = findViewById(R.id.preview_appbar)
         toolbar = findViewById(R.id.preview_toolbar)
         loadingView = findViewById(R.id.preview_loading)
         errorContainer = findViewById(R.id.preview_error_container)
@@ -173,7 +211,8 @@ class FilePreviewActivity : AppCompatActivity() {
         errorOpenExternalBtn = findViewById(R.id.preview_error_open_external)
 
         imageContainer = findViewById(R.id.preview_image_container)
-        imageView = findViewById(R.id.preview_image_view)
+        imagePager = findViewById(R.id.preview_image_pager)
+        galleryCounter = findViewById(R.id.preview_gallery_counter)
 
         textContainer = findViewById(R.id.preview_text_container)
         textBanner = findViewById(R.id.preview_text_banner)
@@ -181,6 +220,8 @@ class FilePreviewActivity : AppCompatActivity() {
         textViewWrapped = findViewById(R.id.preview_text_view_wrapped)
         textScrollUnwrapped = findViewById(R.id.preview_text_scroll_unwrapped)
         textViewUnwrapped = findViewById(R.id.preview_text_view_unwrapped)
+        textEditorScroll = findViewById(R.id.preview_text_editor_scroll)
+        textEditor = findViewById(R.id.preview_text_editor)
 
         pdfRecycler = findViewById(R.id.preview_pdf_recycler)
 
@@ -206,12 +247,27 @@ class FilePreviewActivity : AppCompatActivity() {
         val filePath = intent.getStringExtra(EXTRA_FILE_PATH)
         localFile = if (!filePath.isNullOrBlank()) File(filePath) else null
         streamUrl = intent.getStringExtra(EXTRA_STREAM_URL)
+        remoteSpec = intent.getStringExtra(EXTRA_REMOTE_SPEC)?.takeIf { it.isNotBlank() }
         displayName = intent.getStringExtra(EXTRA_DISPLAY_NAME)
             ?: localFile?.name
             ?: getString(R.string.file_preview_title)
         mimeType = intent.getStringExtra(EXTRA_MIME_TYPE) ?: ""
         fileSize = intent.getLongExtra(EXTRA_FILE_SIZE, localFile?.length() ?: -1L)
         ownsStreamingService = intent.getBooleanExtra(EXTRA_OWNS_STREAM, false)
+
+        val paths = intent.getStringArrayListExtra(EXTRA_GALLERY_PATHS)
+        val names = intent.getStringArrayListExtra(EXTRA_GALLERY_NAMES)
+        if (!paths.isNullOrEmpty()) {
+            galleryItems = paths.mapIndexed { idx, p ->
+                val f = File(p)
+                GalleryItem(f, names?.getOrNull(idx) ?: f.name)
+            }
+            galleryIndex = intent.getIntExtra(EXTRA_GALLERY_INDEX, 0).coerceIn(0, galleryItems.lastIndex)
+            val current = galleryItems[galleryIndex]
+            localFile = current.file
+            displayName = current.displayName
+            fileSize = current.file.length()
+        }
 
         val forced = intent.getStringExtra(EXTRA_FORCE_TYPE)
         previewType = if (!forced.isNullOrBlank()) {
@@ -235,6 +291,18 @@ class FilePreviewActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (isEditMode) {
+                    confirmExitEditMode(finishAfter = false)
+                } else {
+                    finish()
+                }
+            }
+        })
+    }
+
     private fun buildDefaultSubtitle(): String {
         val typeLabel = FilePreviewClassifier.formatDisplayType(displayName, mimeType)
         val sizeLabel = FilePreviewClassifier.formatFileSize(fileSize)
@@ -243,12 +311,18 @@ class FilePreviewActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.menu_file_preview, menu)
-        menu.findItem(R.id.action_preview_share)?.isVisible = localFile != null
         val isTextual = previewType == FilePreviewType.TEXT || previewType == FilePreviewType.MARKDOWN
-        menu.findItem(R.id.action_preview_copy)?.isVisible = isTextual
-        menu.findItem(R.id.action_preview_toggle_wrap)?.isVisible = isTextual && !showRenderedMarkdown
+        val canEdit = isTextual && localFile != null && !textWasTruncated && rawTextContent != null
+
+        menu.findItem(R.id.action_preview_save)?.isVisible = isEditMode
+        menu.findItem(R.id.action_preview_cancel_edit)?.isVisible = isEditMode
+        menu.findItem(R.id.action_preview_edit)?.isVisible = canEdit && !isEditMode
+        menu.findItem(R.id.action_preview_open_external)?.isVisible = !isEditMode
+        menu.findItem(R.id.action_preview_share)?.isVisible = localFile != null && !isEditMode
+        menu.findItem(R.id.action_preview_copy)?.isVisible = isTextual && !isEditMode
+        menu.findItem(R.id.action_preview_toggle_wrap)?.isVisible = isTextual && !isEditMode && !showRenderedMarkdown
         menu.findItem(R.id.action_preview_toggle_markdown)?.apply {
-            isVisible = previewType == FilePreviewType.MARKDOWN
+            isVisible = previewType == FilePreviewType.MARKDOWN && !isEditMode
             title = if (showRenderedMarkdown) {
                 getString(R.string.file_preview_toggle_source)
             } else {
@@ -261,7 +335,23 @@ class FilePreviewActivity : AppCompatActivity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
             android.R.id.home -> {
-                finish()
+                if (isEditMode) {
+                    confirmExitEditMode(finishAfter = false)
+                } else {
+                    finish()
+                }
+                true
+            }
+            R.id.action_preview_edit -> {
+                enterEditMode()
+                true
+            }
+            R.id.action_preview_save -> {
+                saveEditedText()
+                true
+            }
+            R.id.action_preview_cancel_edit -> {
+                confirmExitEditMode(finishAfter = false)
                 true
             }
             R.id.action_preview_open_external -> {
@@ -311,7 +401,7 @@ class FilePreviewActivity : AppCompatActivity() {
         }
 
         when (previewType) {
-            FilePreviewType.IMAGE -> if (file != null) loadImage(file) else showUnsupported()
+            FilePreviewType.IMAGE -> if (file != null) loadImageGallery(file) else showUnsupported()
             FilePreviewType.PDF -> if (file != null) loadPdf(file) else showUnsupported()
             FilePreviewType.MARKDOWN -> if (file != null) loadText(file, isMarkdown = true) else showUnsupported()
             FilePreviewType.TEXT -> if (file != null) loadText(file, isMarkdown = false) else showUnsupported()
@@ -367,54 +457,157 @@ class FilePreviewActivity : AppCompatActivity() {
         }
     }
 
-    // ==================== Image ====================
+    // ==================== Image Gallery + Immersive Fullscreen ====================
 
-    private fun loadImage(file: File) {
+    private fun loadImageGallery(initialFile: File) {
         imageContainer.visibility = View.VISIBLE
-        showLoading(true)
-        Glide.with(this)
-            .load(file)
-            .downsample(DownsampleStrategy.CENTER_INSIDE)
-            .override(2048, 2048)
-            .diskCacheStrategy(DiskCacheStrategy.NONE)
-            .skipMemoryCache(true)
-            .listener(object : RequestListener<Drawable> {
-                override fun onLoadFailed(
-                    e: GlideException?,
-                    model: Any?,
-                    target: Target<Drawable>,
-                    isFirstResource: Boolean
-                ): Boolean {
-                    mainHandler.post {
-                        if (!isFinishing && !isDestroyed) {
-                            showError(getString(R.string.file_preview_image_load_failed))
-                        }
-                    }
-                    return false
-                }
+        if (galleryItems.isEmpty()) {
+            galleryItems = listOf(GalleryItem(initialFile, displayName))
+            galleryIndex = 0
+        }
 
-                override fun onResourceReady(
-                    resource: Drawable,
-                    model: Any,
-                    target: Target<Drawable>?,
-                    dataSource: DataSource,
-                    isFirstResource: Boolean
-                ): Boolean {
-                    mainHandler.post {
-                        if (!isFinishing && !isDestroyed) {
-                            showLoading(false)
-                            val dims = "${resource.intrinsicWidth}×${resource.intrinsicHeight}"
-                            val sizeLabel = FilePreviewClassifier.formatFileSize(file.length())
-                            supportActionBar?.subtitle = if (sizeLabel.isNotEmpty()) "$dims · $sizeLabel" else dims
-                        }
+        val lm = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        imagePager.layoutManager = lm
+        imagePager.adapter = GalleryAdapter(galleryItems)
+
+        val snapHelper = PagerSnapHelper()
+        snapHelper.attachToRecyclerView(imagePager)
+
+        imagePager.scrollToPosition(galleryIndex)
+        updateGalleryHeader(galleryIndex, dimensionsText = null)
+
+        imagePager.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    val snapView = snapHelper.findSnapView(lm) ?: return
+                    val pos = lm.getPosition(snapView)
+                    if (pos != RecyclerView.NO_POSITION && pos != galleryIndex) {
+                        galleryIndex = pos
+                        updateGalleryHeader(pos, dimensionsText = null)
                     }
-                    return false
                 }
-            })
-            .into(imageView)
+            }
+        })
     }
 
-    // ==================== Text / Markdown ====================
+    private fun updateGalleryHeader(index: Int, dimensionsText: String?) {
+        val item = galleryItems.getOrNull(index) ?: return
+        localFile = item.file
+        displayName = item.displayName
+        fileSize = item.file.length()
+
+        supportActionBar?.title = item.displayName
+        val sizeLabel = FilePreviewClassifier.formatFileSize(fileSize)
+        val subtitle = when {
+            !dimensionsText.isNullOrBlank() && sizeLabel.isNotEmpty() -> "$dimensionsText · $sizeLabel"
+            !dimensionsText.isNullOrBlank() -> dimensionsText
+            else -> buildDefaultSubtitle()
+        }
+        supportActionBar?.subtitle = subtitle
+
+        if (galleryItems.size > 1) {
+            galleryCounter.text = getString(R.string.file_preview_gallery_counter, index + 1, galleryItems.size)
+            if (!isImmersiveFullscreen) {
+                galleryCounter.visibility = View.VISIBLE
+            }
+        } else {
+            galleryCounter.visibility = View.GONE
+        }
+    }
+
+    private fun toggleImmersiveFullscreen() {
+        isImmersiveFullscreen = !isImmersiveFullscreen
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (isImmersiveFullscreen) {
+            appBarLayout.visibility = View.GONE
+            galleryCounter.visibility = View.GONE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            appBarLayout.visibility = View.VISIBLE
+            if (galleryItems.size > 1) {
+                galleryCounter.visibility = View.VISIBLE
+            }
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    private inner class GalleryAdapter(private val items: List<GalleryItem>) :
+        RecyclerView.Adapter<GalleryAdapter.GalleryViewHolder>() {
+
+        inner class GalleryViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+            val zoomImage: ZoomableImageView = view.findViewById(R.id.gallery_zoom_image)
+            val progress: ProgressBar = view.findViewById(R.id.gallery_image_loading)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): GalleryViewHolder {
+            val view = LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_preview_gallery_image, parent, false)
+            return GalleryViewHolder(view)
+        }
+
+        override fun getItemCount(): Int = items.size
+
+        override fun onBindViewHolder(holder: GalleryViewHolder, position: Int) {
+            val item = items[position]
+            holder.zoomImage.onSingleTapListener = { toggleImmersiveFullscreen() }
+            holder.progress.visibility = View.VISIBLE
+
+            Glide.with(this@FilePreviewActivity)
+                .load(item.file)
+                .downsample(DownsampleStrategy.CENTER_INSIDE)
+                .override(2048, 2048)
+                .diskCacheStrategy(DiskCacheStrategy.NONE)
+                .skipMemoryCache(true)
+                .listener(object : RequestListener<Drawable> {
+                    override fun onLoadFailed(
+                        e: GlideException?,
+                        model: Any?,
+                        target: Target<Drawable>,
+                        isFirstResource: Boolean
+                    ): Boolean {
+                        mainHandler.post {
+                            if (!isFinishing && !isDestroyed) {
+                                holder.progress.visibility = View.GONE
+                                if (items.size == 1) {
+                                    showError(getString(R.string.file_preview_image_load_failed))
+                                } else {
+                                    Toasty.warning(
+                                        this@FilePreviewActivity,
+                                        getString(R.string.file_preview_image_load_failed),
+                                        Toast.LENGTH_SHORT,
+                                        true
+                                    ).show()
+                                }
+                            }
+                        }
+                        return false
+                    }
+
+                    override fun onResourceReady(
+                        resource: Drawable,
+                        model: Any,
+                        target: Target<Drawable>?,
+                        dataSource: DataSource,
+                        isFirstResource: Boolean
+                    ): Boolean {
+                        mainHandler.post {
+                            if (!isFinishing && !isDestroyed) {
+                                holder.progress.visibility = View.GONE
+                                if (holder.bindingAdapterPosition == galleryIndex) {
+                                    val dims = "${resource.intrinsicWidth}×${resource.intrinsicHeight}"
+                                    updateGalleryHeader(galleryIndex, dims)
+                                }
+                            }
+                        }
+                        return false
+                    }
+                })
+                .into(holder.zoomImage)
+        }
+    }
+
+    // ==================== Text / Markdown + Inline Editor ====================
 
     private fun loadText(file: File, isMarkdown: Boolean) {
         textContainer.visibility = View.VISIBLE
@@ -435,20 +628,12 @@ class FilePreviewActivity : AppCompatActivity() {
                 return@execute
             }
             val decoded = FilePreviewClassifier.decodeTextBytes(result.bytes)
-            val mdSpanned = if (isMarkdown) {
-                try {
-                    val html = MarkdownProcessor().markdown(decoded)
-                    HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_LEGACY)
-                } catch (_: Exception) {
-                    null
-                }
-            } else {
-                null
-            }
+            val mdSpanned = if (isMarkdown) renderMarkdownSafely(decoded) else null
             mainHandler.post {
                 if (isFinishing || isDestroyed) return@post
                 showLoading(false)
                 rawTextContent = decoded
+                textWasTruncated = result.truncated
                 renderedMarkdownHtml = mdSpanned
                 if (mdSpanned == null) {
                     showRenderedMarkdown = false
@@ -468,8 +653,165 @@ class FilePreviewActivity : AppCompatActivity() {
         }
     }
 
+    private fun renderMarkdownSafely(text: String): CharSequence? {
+        return try {
+            val html = MarkdownProcessor().markdown(text)
+            HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_LEGACY)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun enterEditMode() {
+        if (isEditMode || textWasTruncated) return
+        isEditMode = true
+        textEditor.setText(rawTextContent ?: "")
+        textEditor.setSelection(textEditor.text?.length ?: 0)
+        renderTextState()
+        supportActionBar?.subtitle = if (remoteSpec != null) {
+            getString(R.string.file_preview_editing_remote)
+        } else {
+            getString(R.string.file_preview_editing_local)
+        }
+        invalidateOptionsMenu()
+        textEditor.requestFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(textEditor, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun hasUnsavedEdits(): Boolean {
+        if (!isEditMode) return false
+        return textEditor.text?.toString() != (rawTextContent ?: "")
+    }
+
+    private fun confirmExitEditMode(finishAfter: Boolean) {
+        if (!hasUnsavedEdits()) {
+            exitEditMode()
+            if (finishAfter) finish()
+            return
+        }
+        MaterialAlertDialogBuilder(this, R.style.RoundedCornersDialog)
+            .setTitle(R.string.file_preview_unsaved_title)
+            .setMessage(R.string.file_preview_unsaved_message)
+            .setPositiveButton(R.string.file_preview_save) { _, _ -> saveEditedText() }
+            .setNeutralButton(R.string.file_preview_discard) { _, _ ->
+                exitEditMode()
+                if (finishAfter) finish()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun exitEditMode() {
+        isEditMode = false
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(textEditor.windowToken, 0)
+        renderTextState()
+        supportActionBar?.subtitle = buildDefaultSubtitle()
+        invalidateOptionsMenu()
+    }
+
+    private fun saveEditedText() {
+        if (isSavingText) return
+        val file = localFile ?: return
+        val newText = textEditor.text?.toString() ?: ""
+        isSavingText = true
+
+        val uploadingRemote = !remoteSpec.isNullOrBlank()
+        var progressDialog: AlertDialog? = null
+        if (uploadingRemote) {
+            progressDialog = MaterialAlertDialogBuilder(this, R.style.RoundedCornersDialog)
+                .setTitle(displayName)
+                .setMessage(R.string.file_preview_saving_remote)
+                .setCancelable(false)
+                .create()
+            progressDialog.show()
+        }
+
+        AppExecutors.io().execute {
+            var writeOk = false
+            try {
+                if (file.exists()) {
+                    file.setWritable(true)
+                }
+                FileOutputStream(file, false).use { out ->
+                    out.write(newText.toByteArray(StandardCharsets.UTF_8))
+                    out.flush()
+                }
+                writeOk = true
+            } catch (_: Exception) {
+                writeOk = false
+            }
+
+            var remoteOk = true
+            val spec = remoteSpec
+            if (writeOk && !spec.isNullOrBlank()) {
+                val proc = Rclone(this).crossTransfer(
+                    file.absolutePath,
+                    spec,
+                    false,
+                    false,
+                    emptyList()
+                )
+                remoteOk = if (proc != null) {
+                    try {
+                        proc.waitFor() == 0
+                    } catch (_: InterruptedException) {
+                        proc.destroy()
+                        false
+                    }
+                } else {
+                    false
+                }
+            }
+
+            val updatedMd = if (writeOk && previewType == FilePreviewType.MARKDOWN) {
+                renderMarkdownSafely(newText)
+            } else {
+                null
+            }
+
+            mainHandler.post {
+                isSavingText = false
+                if (progressDialog?.isShowing == true) {
+                    progressDialog.dismiss()
+                }
+                if (isFinishing || isDestroyed) return@post
+
+                if (writeOk && remoteOk) {
+                    rawTextContent = newText
+                    fileSize = file.length()
+                    if (previewType == FilePreviewType.MARKDOWN) {
+                        renderedMarkdownHtml = updatedMd
+                    }
+                    exitEditMode()
+                    val msgRes = if (uploadingRemote) {
+                        R.string.file_preview_saved_remote
+                    } else {
+                        R.string.file_preview_saved_local
+                    }
+                    Toasty.success(this, getString(msgRes), Toast.LENGTH_SHORT, true).show()
+                } else {
+                    val errRes = if (!writeOk) {
+                        R.string.file_preview_save_failed
+                    } else {
+                        R.string.file_preview_save_remote_failed
+                    }
+                    Toasty.error(this, getString(errRes), Toast.LENGTH_LONG, true).show()
+                }
+            }
+        }
+    }
+
     private fun renderTextState() {
         val raw = rawTextContent ?: ""
+        if (isEditMode) {
+            textScrollWrapped.visibility = View.GONE
+            textScrollUnwrapped.visibility = View.GONE
+            textEditorScroll.visibility = View.VISIBLE
+            return
+        }
+        textEditorScroll.visibility = View.GONE
         if (showRenderedMarkdown && renderedMarkdownHtml != null) {
             textScrollWrapped.visibility = View.VISIBLE
             textScrollUnwrapped.visibility = View.GONE
@@ -817,13 +1159,73 @@ class FilePreviewActivity : AppCompatActivity() {
                 archiveSummary.text = summary
                 archiveRecycler.layoutManager = LinearLayoutManager(this)
                 archiveRecycler.addItemDecoration(DividerItemDecoration(this, DividerItemDecoration.VERTICAL))
-                archiveRecycler.adapter = ArchiveAdapter(rows)
+                archiveRecycler.adapter = ArchiveAdapter(file, rows)
             }
         }
     }
 
-    private inner class ArchiveAdapter(private val items: List<ArchiveRow>) :
-        RecyclerView.Adapter<ArchiveAdapter.ArchiveViewHolder>() {
+    private fun openArchiveEntry(archiveFile: File, row: ArchiveRow) {
+        if (row.isDir) return
+        val entryDisplayName = row.name.replace('\\', '/').substringAfterLast('/').ifBlank { row.name }
+        val entryType = FilePreviewClassifier.classify(entryDisplayName, null)
+
+        val extractAndRun: ((File) -> Unit) -> Unit = { onExtracted ->
+            val dialog = MaterialAlertDialogBuilder(this, R.style.RoundedCornersDialog)
+                .setTitle(entryDisplayName)
+                .setMessage(R.string.file_preview_archive_extracting_entry)
+                .setCancelable(false)
+                .create()
+            dialog.show()
+            AppExecutors.io().execute {
+                val destDir = PreviewCacheManager.getArchivePreviewDir(this)
+                val extracted = ZipArchiveHelper.extractSingleEntry(archiveFile, row.name, destDir)
+                PreviewCacheManager.autoPruneAsync(this)
+                mainHandler.post {
+                    if (dialog.isShowing) dialog.dismiss()
+                    if (isFinishing || isDestroyed) return@post
+                    if (extracted != null && extracted.exists()) {
+                        onExtracted(extracted)
+                    } else {
+                        Toasty.error(
+                            this,
+                            getString(R.string.file_preview_archive_extract_entry_failed),
+                            Toast.LENGTH_SHORT,
+                            true
+                        ).show()
+                    }
+                }
+            }
+        }
+
+        if (entryType != FilePreviewType.UNSUPPORTED) {
+            extractAndRun { extracted ->
+                FilePreviewLauncher.openLocal(this, extracted, entryDisplayName, null)
+            }
+        } else {
+            FilePreviewLauncher.showUnsupportedFormatDialog(
+                activity = this,
+                fileName = entryDisplayName,
+                mimeType = null,
+                sizeBytes = row.size,
+                isRemote = false,
+                onOpenExternal = {
+                    extractAndRun { extracted ->
+                        FilePreviewLauncher.openWithExternalApp(this, extracted, null, forceChooser = true)
+                    }
+                },
+                onTryTextPreview = {
+                    extractAndRun { extracted ->
+                        FilePreviewLauncher.openLocal(this, extracted, entryDisplayName, null, FilePreviewType.TEXT)
+                    }
+                }
+            )
+        }
+    }
+
+    private inner class ArchiveAdapter(
+        private val archiveFile: File,
+        private val items: List<ArchiveRow>
+    ) : RecyclerView.Adapter<ArchiveAdapter.ArchiveViewHolder>() {
 
         inner class ArchiveViewHolder(view: View) : RecyclerView.ViewHolder(view) {
             val icon: ImageView = view.findViewById(R.id.archive_entry_icon)
@@ -846,6 +1248,13 @@ class FilePreviewActivity : AppCompatActivity() {
                 getString(R.string.file_preview_archive_folder)
             } else {
                 FilePreviewClassifier.formatFileSize(item.size.coerceAtLeast(0L))
+            }
+            if (!item.isDir) {
+                holder.itemView.isClickable = true
+                holder.itemView.setOnClickListener { openArchiveEntry(archiveFile, item) }
+            } else {
+                holder.itemView.isClickable = false
+                holder.itemView.setOnClickListener(null)
             }
         }
     }

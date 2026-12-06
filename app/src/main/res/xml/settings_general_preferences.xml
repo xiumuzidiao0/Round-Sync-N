@@ -25,6 +25,13 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory app:title="@string/pref_category_storage_cache">
+        <Preference
+            android:key="pref_clear_preview_cache"
+            android:title="@string/pref_clear_preview_cache_title"
+            app:summary="@string/pref_clear_preview_cache_calculating" />
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="@string/preference_category_header_background_work">
         <SwitchPreference
             android:defaultValue="true"

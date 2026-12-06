@@ -14,9 +14,13 @@ import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
 import ca.pkay.rcloneexplorer.AppShortcutsHelper
 import ca.pkay.rcloneexplorer.Items.RemoteItem
+import ca.pkay.rcloneexplorer.Preview.FilePreviewClassifier
+import ca.pkay.rcloneexplorer.Preview.PreviewCacheManager
 import ca.pkay.rcloneexplorer.R
 import ca.pkay.rcloneexplorer.Rclone
+import ca.pkay.rcloneexplorer.util.AppExecutors
 import ca.pkay.rcloneexplorer.util.FLog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import de.felixnuesse.extract.extensions.TAG
 import de.felixnuesse.extract.settings.language.LanguagePicker
 import de.felixnuesse.extract.settings.preferences.FilesizePreference
@@ -57,6 +61,61 @@ class GeneralPreferencesFragment : PreferenceFragmentCompat() {
             true
         }
 
+        val clearCachePreference = findPreference<Preference>("pref_clear_preview_cache")
+        if (clearCachePreference != null) {
+            refreshPreviewCacheSummary(clearCachePreference)
+            clearCachePreference.setOnPreferenceClickListener {
+                showClearPreviewCacheDialog(clearCachePreference)
+                true
+            }
+        }
+
+    }
+
+    private fun refreshPreviewCacheSummary(preference: Preference) {
+        val ctx = context?.applicationContext ?: return
+        AppExecutors.io().execute {
+            val sizeBytes = PreviewCacheManager.calculateCacheSizeBytes(ctx)
+            AppExecutors.runOnMain {
+                if (!isAdded) return@runOnMain
+                preference.summary = if (sizeBytes <= 0L) {
+                    getString(R.string.pref_clear_preview_cache_empty)
+                } else {
+                    getString(
+                        R.string.pref_clear_preview_cache_summary,
+                        FilePreviewClassifier.formatFileSize(sizeBytes)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun showClearPreviewCacheDialog(preference: Preference) {
+        val ctx = context ?: return
+        MaterialAlertDialogBuilder(ctx, R.style.RoundedCornersDialog)
+            .setTitle(R.string.pref_clear_preview_cache_title)
+            .setMessage(R.string.pref_clear_preview_cache_confirm)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.pref_clear_preview_cache_action) { _, _ ->
+                val appCtx = ctx.applicationContext
+                AppExecutors.io().execute {
+                    val freed = PreviewCacheManager.clearAllPreviewCache(appCtx)
+                    AppExecutors.runOnMain {
+                        if (!isAdded) return@runOnMain
+                        Toasty.success(
+                            ctx,
+                            getString(
+                                R.string.pref_clear_preview_cache_done,
+                                FilePreviewClassifier.formatFileSize(freed)
+                            ),
+                            Toast.LENGTH_SHORT,
+                            true
+                        ).show()
+                        refreshPreviewCacheSummary(preference)
+                    }
+                }
+            }
+            .show()
     }
 
     private fun showThumbnailSizeDialog(preference: Preference) {

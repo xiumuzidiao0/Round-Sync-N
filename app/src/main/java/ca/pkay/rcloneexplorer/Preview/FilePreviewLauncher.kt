@@ -14,7 +14,8 @@ import es.dmoral.toasty.Toasty
 import java.io.File
 
 /**
- * Unified entry point for built-in file previews, external-app handoff, and unsupported format dialogs.
+ * Unified entry point for built-in file previews, image gallery swiping, inline remote editing,
+ * external-app handoff, and unsupported format dialogs.
  */
 object FilePreviewLauncher {
 
@@ -25,7 +26,8 @@ object FilePreviewLauncher {
         file: File,
         displayName: String = file.name,
         mimeType: String? = null,
-        forceType: FilePreviewType? = null
+        forceType: FilePreviewType? = null,
+        remoteSpec: String? = null
     ) {
         val intent = Intent(context, FilePreviewActivity::class.java).apply {
             putExtra(FilePreviewActivity.EXTRA_FILE_PATH, file.absolutePath)
@@ -35,6 +37,36 @@ object FilePreviewLauncher {
             if (forceType != null) {
                 putExtra(FilePreviewActivity.EXTRA_FORCE_TYPE, forceType.name)
             }
+            if (!remoteSpec.isNullOrBlank()) {
+                putExtra(FilePreviewActivity.EXTRA_REMOTE_SPEC, remoteSpec)
+            }
+            if (context !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        context.startActivity(intent)
+    }
+
+    @JvmStatic
+    fun openLocalGallery(
+        context: Context,
+        filePaths: ArrayList<String>,
+        displayNames: ArrayList<String>,
+        startIndex: Int
+    ) {
+        if (filePaths.isEmpty()) return
+        val safeIndex = startIndex.coerceIn(0, filePaths.lastIndex)
+        val firstFile = File(filePaths[safeIndex])
+        val firstName = displayNames.getOrNull(safeIndex) ?: firstFile.name
+        val intent = Intent(context, FilePreviewActivity::class.java).apply {
+            putExtra(FilePreviewActivity.EXTRA_FILE_PATH, firstFile.absolutePath)
+            putExtra(FilePreviewActivity.EXTRA_DISPLAY_NAME, firstName)
+            putExtra(FilePreviewActivity.EXTRA_MIME_TYPE, "image/*")
+            putExtra(FilePreviewActivity.EXTRA_FILE_SIZE, firstFile.length())
+            putExtra(FilePreviewActivity.EXTRA_FORCE_TYPE, FilePreviewType.IMAGE.name)
+            putStringArrayListExtra(FilePreviewActivity.EXTRA_GALLERY_PATHS, filePaths)
+            putStringArrayListExtra(FilePreviewActivity.EXTRA_GALLERY_NAMES, displayNames)
+            putExtra(FilePreviewActivity.EXTRA_GALLERY_INDEX, safeIndex)
             if (context !is Activity) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }

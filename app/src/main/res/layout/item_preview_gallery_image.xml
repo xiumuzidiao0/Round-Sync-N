@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF111317">
+
+    <ca.pkay.rcloneexplorer.Preview.ZoomableImageView
+        android:id="@+id/gallery_zoom_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/file_preview_image_desc" />
+
+    <ProgressBar
+        android:id="@+id/gallery_image_loading"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="center"
+        android:visibility="gone" />
+</FrameLayout>

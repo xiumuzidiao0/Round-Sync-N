@@ -12,13 +12,16 @@ import android.view.ScaleGestureDetector
 import androidx.appcompat.widget.AppCompatImageView
 
 /**
- * Lightweight pinch-to-zoom, double-tap zoom, and drag-pan ImageView with zero external dependencies.
+ * Lightweight pinch-to-zoom, double-tap zoom, single-tap fullscreen toggle, and drag-pan
+ * ImageView that cooperates cleanly with a horizontal gallery RecyclerView.
  */
 class ZoomableImageView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : AppCompatImageView(context, attrs, defStyleAttr) {
+
+    var onSingleTapListener: (() -> Unit)? = null
 
     private val drawMatrix = Matrix()
     private val matrixValues = FloatArray(9)
@@ -50,6 +53,11 @@ class ZoomableImageView @JvmOverloads constructor(
     private val gestureDetector = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                onSingleTapListener?.invoke()
+                return true
+            }
+
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 if (currentScale > minScale * 1.15f) {
                     resetToFit()
@@ -82,6 +90,8 @@ class ZoomableImageView @JvmOverloads constructor(
             resetToFit()
         }
     }
+
+    fun isZoomedIn(): Boolean = fitInitialized && currentScale > minScale * 1.03f
 
     fun resetToFit() {
         val d = drawable ?: return
@@ -118,21 +128,44 @@ class ZoomableImageView @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 lastTouch.set(event.x, event.y)
                 isDragging = true
+                parent?.requestDisallowInterceptTouchEvent(isZoomedIn())
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
             }
             MotionEvent.ACTION_MOVE -> {
-                if (isDragging && !scaleDetector.isInProgress && currentScale > minScale * 1.02f) {
+                if (scaleDetector.isInProgress) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                } else if (isDragging && isZoomedIn()) {
                     val dx = event.x - lastTouch.x
                     val dy = event.y - lastTouch.y
+                    val canPanHoriz = canPanHorizontally(dx)
+                    parent?.requestDisallowInterceptTouchEvent(canPanHoriz)
                     drawMatrix.postTranslate(dx, dy)
                     fixTranslation()
                     imageMatrix = drawMatrix
                     lastTouch.set(event.x, event.y)
+                } else {
+                    parent?.requestDisallowInterceptTouchEvent(false)
                 }
             }
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 isDragging = false
+                parent?.requestDisallowInterceptTouchEvent(false)
             }
         }
+        return true
+    }
+
+    private fun canPanHorizontally(dx: Float): Boolean {
+        val d = drawable ?: return false
+        val vw = (width - paddingLeft - paddingRight).toFloat()
+        if (vw <= 0f) return false
+        val rect = RectF(0f, 0f, d.intrinsicWidth.toFloat(), d.intrinsicHeight.toFloat())
+        drawMatrix.mapRect(rect)
+        if (rect.width() <= vw + 2f) return false
+        if (dx > 0f && rect.left >= -2f) return false
+        if (dx < 0f && rect.right <= vw + 2f) return false
         return true
     }
 
